@@ -183,7 +183,9 @@ async function main() {
   const localAppData = path.join(userDataDir, 'AppData', 'Local')
   const roamingAppData = path.join(userDataDir, 'AppData', 'Roaming')
   const processTemp = path.join(tempDir, 'tmp')
+  const poisonWebview2EnvDir = path.join(tempDir, 'poison-webview2-env')
   for (const dir of [localAppData, roamingAppData, processTemp]) fs.mkdirSync(dir, { recursive: true })
+  fs.rmSync(poisonWebview2EnvDir, { recursive: true, force: true })
 
   const childEnv = {
     ...process.env,
@@ -192,6 +194,7 @@ async function main() {
     TEMP: processTemp,
     TMP: processTemp,
     CLIPBOARD_HISTORY_DISABLE_OS_MONITOR: '1',
+    WEBVIEW2_USER_DATA_FOLDER: poisonWebview2EnvDir,
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: withCdpPort(process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, cdpPort),
   }
 
