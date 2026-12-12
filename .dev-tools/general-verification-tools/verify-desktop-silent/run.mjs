@@ -130,6 +130,17 @@ function samePath(left, right) {
   return normalize(left) === normalize(right)
 }
 
+function extractUserDataDir(commandLine) {
+  const text = String(commandLine || '')
+  const quotedWhole = /(?:^|\s)"--user-data-dir=([^"]+)"(?=\s|$)/i.exec(text)
+  if (quotedWhole) return quotedWhole[1].replace(/^\\\\\?\\/, '')
+  const quotedValue = /(?:^|\s)--user-data-dir="([^"]+)"(?=\s|$)/i.exec(text)
+  if (quotedValue) return quotedValue[1].replace(/^\\\\\?\\/, '')
+  const bare = /(?:^|\s)--user-data-dir=(\S+)/i.exec(text)
+  if (bare) return bare[1].replace(/^"+|"+$/g, '').replace(/^\\\\\?\\/, '')
+  return ''
+}
+
 /**
  * 规范化装配目录：允许传入 package 本体或它的上一级 stage 目录。
  */
@@ -337,7 +348,10 @@ async function runInner() {
       String(shellState?.status?.dataDir || ''),
     )
     expect(checks, 'backend-rs 数据文件已写入隔离目录', fs.existsSync(path.join(expectedDataDir, '_meta.json')))
-    expect(checks, 'WebView2 用户数据落在隔离目录', isDirectory(path.join(dataDir, 'webview2')))
+    const expectedWebviewDir = path.join(dataDir, 'webview2')
+    const poisonWebviewDir = path.join(tempDir, 'poison-webview2-env')
+    expect(checks, 'WebView2 用户数据落在隔离目录', isDirectory(expectedWebviewDir), expectedWebviewDir)
+    expect(checks, '未创建被外部 WEBVIEW2_USER_DATA_FOLDER 污染的目录', !fs.existsSync(poisonWebviewDir), poisonWebviewDir)
     expect(
       checks,
       '后台端点为本机直连通道',
@@ -379,6 +393,16 @@ async function runInner() {
       '进程树未从源码仓启动可执行文件',
       tree.every((item) => !item.executablePath || !isPathInside(item.executablePath, DEFAULT_ROOT)),
       tree.filter((item) => item.executablePath && isPathInside(item.executablePath, DEFAULT_ROOT)).map((item) => item.name).join(', '),
+    )
+    const webviewProcesses = tree.filter((item) => item.name.toLowerCase() === 'msedgewebview2.exe')
+    const webviewUserDataDirs = webviewProcesses
+      .map((item) => extractUserDataDir(item.commandLine))
+      .filter(Boolean)
+    expect(
+      checks,
+      'msedgewebview2.exe 使用隔离 webview2 目录',
+      webviewUserDataDirs.length > 0 && webviewUserDataDirs.every((dir) => isPathInside(dir, expectedWebviewDir)),
+      webviewUserDataDirs.join(' | ') || `msedgewebview2=${webviewProcesses.length}`,
     )
     console.log(`[verify-desktop-silent] tree=${tree.map((item) => `${item.name}:${item.pid}`).join(', ')}`)
     windowSamples = await sampleVisibleWindows(appPid)

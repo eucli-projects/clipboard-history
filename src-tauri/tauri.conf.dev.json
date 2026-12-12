@@ -12,6 +12,8 @@
   "app": {
     "windows": [
       {
+        "label": "main",
+        "create": false,
         "title": "剪贴板历史 Dev",
         "width": 720,
         "height": 560,

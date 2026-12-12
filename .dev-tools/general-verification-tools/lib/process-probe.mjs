@@ -37,7 +37,7 @@ function parseJsonList(text) {
 export function listProcesses() {
   const script = [
     "$ErrorActionPreference = 'Stop'",
-    '$items = @(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, ExecutablePath)',
+    '$items = @(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, ExecutablePath, CommandLine)',
     'ConvertTo-Json -InputObject $items -Compress -Depth 3',
   ].join('\n')
   return parseJsonList(runPowerShell(script)).map((item) => ({
@@ -45,6 +45,7 @@ export function listProcesses() {
     parentPid: Number(item.ParentProcessId) || 0,
     name: String(item.Name || ''),
     executablePath: String(item.ExecutablePath || ''),
+    commandLine: String(item.CommandLine || ''),
   }))
 }
 
