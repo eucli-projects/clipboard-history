@@ -1,6 +1,8 @@
 mod clipboard;
 mod clipboard_guard;
+mod config;
 mod data_contract;
+mod data_dir_lock;
 mod domain;
 mod file_clipboard;
 mod http_util;
@@ -17,10 +19,9 @@ mod store;
 #[cfg(test)]
 mod test_support;
 
+use crate::config::BackendConfig;
 use crate::service::ClipboardHistoryService;
 use crate::store::Store;
-use std::env;
-use std::path::PathBuf;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
@@ -32,15 +33,13 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
-    let data_dir = required_env_path("FW_APP_DATA_DIR")?;
-    let token = env::var("FW_APP_SESSION_TOKEN").unwrap_or_default();
-    if token.trim().is_empty() {
-        return Err("FW_APP_SESSION_TOKEN 未设置".to_string());
-    }
+    let cfg = BackendConfig::from_env_and_args()?;
+    data_dir_lock::acquire(&cfg.data_dir)?;
 
-    let output_dir = data_contract::output_images_dir(&data_dir);
+    let data_dir_display = cfg.data_dir.display().to_string();
+    let output_dir = data_contract::output_images_dir(&cfg.data_dir);
     let service = Arc::new(Mutex::new(ClipboardHistoryService::warmup(
-        Store::new(data_dir),
+        Store::new(cfg.data_dir),
         output_dir,
     )?));
     let output_dir = service
@@ -48,13 +47,15 @@ fn run() -> Result<(), String> {
         .map_err(|_| "剪贴板历史服务锁定失败".to_string())?
         .output_root()
         .to_path_buf();
-    start_monitor(service.clone());
-    let image_base_url = image_http::start_image_server(output_dir, token.clone())?;
-    let url = server::start_server(service, token)?;
+    start_monitor(service.clone(), cfg.disable_os_monitor);
+    let image_base_url =
+        image_http::start_image_server(output_dir, cfg.token.clone(), cfg.image_port)?;
+    let url = server::start_server(service, cfg.token, cfg.port)?;
     println!(
         "{}",
         serde_json::json!({
             "type": "ready",
+            "dataDir": data_dir_display,
             "ipc": {
                 "mode": "direct",
                 "transport": "local-websocket",
@@ -70,17 +71,8 @@ fn run() -> Result<(), String> {
     }
 }
 
-fn required_env_path(name: &str) -> Result<PathBuf, String> {
-    let value = env::var(name).map_err(|_| format!("{name} 未设置"))?;
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        return Err(format!("{name} 未设置"));
-    }
-    Ok(PathBuf::from(trimmed))
-}
-
-fn start_monitor(service: Arc<Mutex<ClipboardHistoryService>>) {
-    if os_monitor_disabled() {
+fn start_monitor(service: Arc<Mutex<ClipboardHistoryService>>, disable_os_monitor: bool) {
+    if disable_os_monitor {
         return;
     }
     std::thread::spawn(move || {
@@ -103,29 +95,4 @@ fn start_monitor(service: Arc<Mutex<ClipboardHistoryService>>) {
             }
         }
     });
-}
-
-/// 隔离沙箱开关：显式设置为 1 时跳过 OS 剪贴板轮询，避免测试触碰宿主机真实剪贴板。
-/// 未设置或取其他值时保持原有的轮询行为。
-fn os_monitor_disabled() -> bool {
-    monitor_disabled_value(env::var("CLIPBOARD_HISTORY_DISABLE_OS_MONITOR").ok().as_deref())
-}
-
-fn monitor_disabled_value(value: Option<&str>) -> bool {
-    value.map(str::trim) == Some("1")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::monitor_disabled_value;
-
-    #[test]
-    fn only_explicit_one_disables_os_monitor() {
-        assert!(monitor_disabled_value(Some("1")));
-        assert!(monitor_disabled_value(Some(" 1 ")));
-        assert!(!monitor_disabled_value(Some("0")));
-        assert!(!monitor_disabled_value(Some("true")));
-        assert!(!monitor_disabled_value(Some("")));
-        assert!(!monitor_disabled_value(None));
-    }
 }
