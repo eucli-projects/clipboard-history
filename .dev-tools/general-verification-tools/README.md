@@ -17,7 +17,7 @@
 
 ## `eucli-run` 封装入口
 
-底层原子统一由仓根 `eucli-run.json` 的 `atom-*` 动作声明，封装层只按动作名串行调用：
+底层原子统一由仓根 `eucli-run.json` 的 `atom-*` 动作声明，封装层只按动作名串行调用，既可以通过 `node scripts/run-eucli-actions.mjs <动作名>` 直接驱动（与 GitHub Actions Windows 云端 CI 共享同一入口），也可以通过 `eucli-run` 调用：
 
 | 封装 | 串行动作 | 用途 |
 | --- | --- | --- |
@@ -30,6 +30,11 @@
 在仓库根运行封装：
 
 ```text
+node scripts/run-eucli-actions.mjs --list
+node scripts/run-eucli-actions.mjs verify-static
+node scripts/run-eucli-actions.mjs verify-unit
+node scripts/run-eucli-actions.mjs package
+
 eucli-run run clipboard-history verify-static
 eucli-run run clipboard-history verify-unit
 eucli-run run clipboard-history verify-ui-fast
@@ -37,7 +42,7 @@ eucli-run run clipboard-history verify-all
 eucli-run run clipboard-history verify-fast
 ```
 
-封装统一由 `scripts/run-eucli-actions.mjs` 读取 `eucli-run.json` 并按动作名串行执行，失败立即透传子进程非零退出码；任意封装也可嵌套引用其他封装，循环引用会被拒绝。
+封装统一由 `scripts/run-eucli-actions.mjs` 读取 `eucli-run.json` 并按动作名串行执行，支持 `--list`、`--manifest <path>`，失败立即透传子进程非零退出码；任意封装也可嵌套引用其他封装，循环引用与超深嵌套会被拒绝。GitHub Actions Windows 云端 CI 直接执行 `verify-static` → `verify-unit` → `package`，而依赖 `eucli-inst` 租约的界面与静默实机验收（`verify-ui-fast`、`atom-inst-testdata`、`atom-desktop-silent`）维持本地执行。
 
 ## 属性测试种子
 
