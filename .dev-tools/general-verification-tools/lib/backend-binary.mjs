@@ -1,4 +1,4 @@
-// backend-rs 可执行文件定位：缺少时按需构建，源码晚于二进制时自动重建，避免沿用过旧 sidecar。
+// backend-rs 可执行文件定位：优先复用显式路径或已装配/预编译的未陈旧 sidecar，缺少或陈旧时按需构建。
 // 纯 Node ESM，零第三方依赖。
 import fs from 'node:fs'
 import path from 'node:path'
@@ -14,7 +14,15 @@ function executableSuffix() {
   return process.platform === 'win32' ? '.exe' : ''
 }
 
-function findBackendCandidates(root) {
+function findPackagedCandidates(root) {
+  const plainName = `${BACKEND_EXE_BASE}${executableSuffix()}`
+  return [
+    path.join(root, 'dist-app', 'v5-windows', 'package', plainName),
+    path.join(root, 'dist-app', 'v5-windows-dev', 'package', plainName),
+  ].filter(isFile)
+}
+
+function findBinariesDirCandidates(root) {
   const binariesDir = path.join(root, 'src-tauri', 'binaries')
   if (!fs.existsSync(binariesDir)) return []
   const suffix = executableSuffix()
@@ -48,52 +56,68 @@ function latestSourceMtimeMs(root) {
   return latest
 }
 
-function isBinaryStale(root, binaryPath) {
-  let stat
+function fileMtimeMs(filePath) {
   try {
-    stat = fs.statSync(binaryPath)
+    return fs.statSync(filePath).mtimeMs
   } catch {
-    return true
+    return 0
   }
-  return latestSourceMtimeMs(root) > stat.mtimeMs
+}
+
+function isBinaryStale(root, binaryPath) {
+  const mtime = fileMtimeMs(binaryPath)
+  if (!mtime) return true
+  return latestSourceMtimeMs(root) > mtime
+}
+
+/**
+ * 收集所有已有 backend-rs 候选（按修改时间从新到旧排序）。
+ */
+export function findExistingBackendCandidates(root) {
+  const found = []
+  for (const packaged of findPackagedCandidates(root)) {
+    found.push(packaged)
+  }
+  const tuple = resolveHostTriple()
+  if (tuple) {
+    const candidate = path.join(root, 'src-tauri', 'binaries', `${BACKEND_EXE_BASE}-${tuple}${executableSuffix()}`)
+    if (isFile(candidate)) found.push(candidate)
+  } else {
+    const candidates = findBinariesDirCandidates(root)
+    if (candidates.length === 1) found.push(candidates[0])
+    else if (candidates.length > 1) {
+      throw new BackendBinaryError(`src-tauri/binaries 存在多个 backend 候选：${candidates.join(', ')}`)
+    }
+  }
+  found.sort((left, right) => fileMtimeMs(right) - fileMtimeMs(left))
+  return found
 }
 
 /**
  * 解析并确保 backend-rs 可执行文件可用。
- * 语义：显式环境变量优先；已有二进制且在 --skip-build 下直接复用；未跳过构建时，
- * 缺失或源码更新则自动执行 pnpm run build:backend。
+ * 语义：显式环境变量优先；优先复用不陈旧于源码的最新已装配/已编译二进制（避免 CI 重复编译）；
+ * 缺失或均已陈旧时，未指定 --skip-build 则自动执行 pnpm run build:backend。
  */
-export async function ensureBackendBinary(root, { skipBuild = false, env = process.env, log = () => {} } = {}) {
-  const explicit = String(env.CLIPBOARD_HISTORY_BACKEND_BIN || '').trim()
+export async function ensureBackendBinary(root, { explicitBin = '', skipBuild = false, env = process.env, log = () => {} } = {}) {
+  const explicit = String(explicitBin || env.CLIPBOARD_HISTORY_BACKEND_BIN || '').trim()
   if (explicit) {
     const resolved = path.resolve(explicit)
     if (!isFile(resolved)) throw new BackendBinaryError(`CLIPBOARD_HISTORY_BACKEND_BIN 指向的文件不存在：${resolved}`)
     return resolved
   }
 
-  const pick = () => {
-    const tuple = resolveHostTriple()
-    if (tuple) {
-      const candidate = path.join(root, 'src-tauri', 'binaries', `${BACKEND_EXE_BASE}-${tuple}${executableSuffix()}`)
-      if (isFile(candidate)) return candidate
-    }
-    const candidates = findBackendCandidates(root)
-    if (candidates.length === 1) return candidates[0]
-    if (candidates.length > 1) {
-      throw new BackendBinaryError(`src-tauri/binaries 存在多个 backend 候选：${candidates.join(', ')}`)
-    }
-    return null
+  const candidates = findExistingBackendCandidates(root)
+  if (candidates.length > 0 && skipBuild) return candidates[0]
+  const fresh = candidates.find((candidate) => !isBinaryStale(root, candidate))
+  if (fresh) return fresh
+  if (candidates.length === 0 && skipBuild) {
+    throw new BackendBinaryError('backend-rs 可执行文件缺失，且已指定 --skip-build')
   }
 
-  const existing = pick()
-  if (existing && skipBuild) return existing
-  if (existing && !isBinaryStale(root, existing)) return existing
-  if (!existing && skipBuild) throw new BackendBinaryError('backend-rs 可执行文件缺失，且已指定 --skip-build')
-
-  log(existing ? `backend-rs 源码晚于二进制，开始重建：pnpm run build:backend` : 'backend-rs 可执行文件缺失，开始构建：pnpm run build:backend')
+  log(candidates.length > 0 ? 'backend-rs 源码晚于二进制，开始重建：pnpm run build:backend' : 'backend-rs 可执行文件缺失，开始构建：pnpm run build:backend')
   const build = await runPnpm(root, ['run', 'build:backend'])
   if (build.code !== 0) throw new BackendBinaryError(`pnpm run build:backend 失败（exit=${build.code}）`)
-  const built = pick()
+  const built = findExistingBackendCandidates(root)[0]
   if (!built) throw new BackendBinaryError('构建完成但仍未找到 backend-rs 可执行文件')
   return built
 }

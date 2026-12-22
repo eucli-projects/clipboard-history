@@ -11,9 +11,11 @@ use tungstenite::{accept_hdr, Error, Message};
 pub fn start_server(
     service: Arc<Mutex<ClipboardHistoryService>>,
     token: String,
+    port: u16,
 ) -> Result<String, String> {
-    let listener =
-        TcpListener::bind("127.0.0.1:0").map_err(|e| format!("绑定本地 WebSocket 失败: {e}"))?;
+    let bind_addr = format!("127.0.0.1:{port}");
+    let listener = TcpListener::bind(&bind_addr)
+        .map_err(|e| format!("绑定本地 WebSocket 地址 {bind_addr} 失败: {e}"))?;
     let addr = listener
         .local_addr()
         .map_err(|e| format!("读取监听地址失败: {e}"))?;

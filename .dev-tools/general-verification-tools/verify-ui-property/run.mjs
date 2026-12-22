@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 随机 UI 属性探索原子：经真实 eucli-inst 租约拉起 backend-rs + Vite，
+ * 随机 UI 属性探索原子：通过仓内自隔离会话（localinst）拉起真实 backend-rs + Vite，
  * 在隔离无头浏览器内执行固定种子的随机界面操作序列，逐步校验时序不变量。
  * 纯 Node ESM，零第三方依赖。
  *
@@ -11,6 +11,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import {
+  createSession,
+  reserveLoopbackPort,
+  samePath,
+  waitForCondition,
+} from '../../common/localinst/index.mjs'
+import {
   enableDiagnostics,
   evaluate,
   launchBrowser,
@@ -19,23 +25,13 @@ import {
   setInputValue,
   waitForExpression,
 } from '../lib/cdp.mjs'
-import { waitForPortClosed } from '../lib/process-probe.mjs'
 import { BackendBinaryError, ensureBackendBinary } from '../lib/backend-binary.mjs'
-import {
-  assertLeaseReleased,
-  assertRepoRoot,
-  captureGitStatus,
-  findResult,
-  listLeases,
-  runStreaming,
-  writeReport,
-} from '../lib/runtime.mjs'
+import { assertRepoRoot, writeReport } from '../lib/runtime.mjs'
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url)
 const SCRIPT_DIR = path.dirname(SCRIPT_PATH)
 const DEFAULT_ROOT = path.resolve(SCRIPT_DIR, '..', '..', '..')
-const RESULT_MARKER = '[verify-ui-property] RESULT '
-const MANIFEST_PATH = 'launch/eucli-inst.toml'
+const HARNESS_SCRIPT = path.join(DEFAULT_ROOT, 'scripts', 'dev-web-harness.mjs')
 const DEFAULT_SEED = 20261211
 const DEFAULT_STEPS = 30
 const MAX_STEPS = 400
@@ -50,11 +46,11 @@ const USAGE = `用法：node run.mjs [选项]
   -h, --help    显示本帮助
 
 流程：
-  1. 确保 backend-rs 可执行文件存在；源码晚于二进制时自动重建；
-  2. 通过 eucli-inst run 托管 launch/eucli-inst.toml，在隔离目录内执行随机 UI 操作；
+  1. 确保 backend-rs 可执行文件存在（优先复用已装配/预编译未陈旧侧车，缺失时自动重建）；
+  2. 在 localinst 临时隔离会话内拉起 dev-web-harness（backend-rs + Vite），执行随机 UI 操作；
   3. 每步硬校验 0 console error / 0 pageerror / 根节点挂载可交互；
   4. 失败时输出确切 seed、失败步号与完整操作轨迹；
-  5. 外层核验租约释放、端口关闭、源码树零污染与无 proptest-regressions 残留。
+  5. 核验端口关闭、哨兵用户主目录全空、源码树零污染与无 proptest-regressions 残留。
 
 退出码：全部通过 0，验证失败 1，参数或环境错误 2。`
 
@@ -78,17 +74,12 @@ function parseArgs(argv) {
     seed: envSeed ? parseIntegerOption('PROPERTY_SEED', envSeed, { min: 0, max: 0xffffffff }) : DEFAULT_SEED,
     steps: DEFAULT_STEPS,
     skipBuild: false,
-    inner: false,
     help: false,
   }
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index]
     if (token === '--skip-build') {
       options.skipBuild = true
-      continue
-    }
-    if (token === '--inner') {
-      options.inner = true
       continue
     }
     if (token === '-h' || token === '--help') {
@@ -108,39 +99,36 @@ function parseArgs(argv) {
   return options
 }
 
-function requiredEnv(name) {
-  const value = String(process.env[name] || '').trim()
-  if (!value) throw new VerificationError(`缺少环境变量 ${name}`)
-  return value
-}
-
-function requiredPort(name) {
-  const raw = requiredEnv(name)
-  const port = Number(raw)
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new VerificationError(`环境变量 ${name} 不是合法端口：${raw}`)
-  }
-  return port
-}
-
-function samePath(left, right) {
-  const normalize = (value) => path.resolve(value).replaceAll('/', '\\').replace(/\\+$/, '').toLowerCase()
-  return normalize(left) === normalize(right)
-}
-
-async function loadDevEndpoint(webPort) {
-  const response = await fetch(`http://127.0.0.1:${webPort}/__clipboard_history_dev_endpoint`, { cache: 'no-store' })
-  if (!response.ok) throw new VerificationError(`开发端点不可用（HTTP ${response.status}）`)
-  const payload = await response.json()
-  const url = String(payload?.url || '')
-  const token = String(payload?.token || '')
-  const imageBaseUrl = String(payload?.imageBaseUrl || '')
-  const dataDir = String(payload?.dataDir || '')
-  if (!/^ws:\/\/127\.0\.0\.1:\d+$/.test(url)) throw new VerificationError(`后台 WebSocket 地址不合法：${url}`)
-  if (!/^http:\/\/127\.0\.0\.1:\d+\/images$/.test(imageBaseUrl)) throw new VerificationError(`图片服务地址不合法：${imageBaseUrl}`)
-  if (!token) throw new VerificationError('开发端点缺少会话令牌')
-  if (!dataDir) throw new VerificationError('开发端点缺少数据目录')
-  return { url, token, imageBaseUrl, dataDir }
+async function waitForDevEndpoint(webPort, harnessProc) {
+  return await waitForCondition(
+    'dev-web-harness 开发端点就绪',
+    async () => {
+      if (harnessProc.exited()) {
+        throw new VerificationError(
+          `dev-web-harness 提前退出（code=${harnessProc.exitInfo()?.code}）：\n${harnessProc.stderr() || harnessProc.stdout()}`,
+        )
+      }
+      try {
+        const response = await fetch(`http://127.0.0.1:${webPort}/__clipboard_history_dev_endpoint`, {
+          cache: 'no-store',
+          signal: AbortSignal.timeout(3_000),
+        })
+        if (!response.ok) return null
+        const payload = await response.json()
+        const url = String(payload?.url || '')
+        const token = String(payload?.token || '')
+        const imageBaseUrl = String(payload?.imageBaseUrl || '')
+        const dataDir = String(payload?.dataDir || '')
+        if (!/^ws:\/\/127\.0\.0\.1:\d+$/.test(url)) return null
+        if (!/^http:\/\/127\.0\.0\.1:\d+\/images$/.test(imageBaseUrl)) return null
+        if (!token || !dataDir) return null
+        return { url, token, imageBaseUrl, dataDir }
+      } catch {
+        return null
+      }
+    },
+    { timeoutMs: 60_000, intervalMs: 150 },
+  )
 }
 
 /* ------------------------------------------------------------------ */
@@ -629,10 +617,10 @@ function printableDetail(detail) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 内层探索                                                            */
+/* 隔离探索主流程                                                       */
 /* ------------------------------------------------------------------ */
 
-function buildReport({ ok, error, seed, steps, startedAt, endpoint, webPort, leaseId, instance, dataDir, trace, diagnostics, failedStep }) {
+function buildReport({ ok, error, seed, steps, startedAt, endpoint, webPort, sessionId, dataDir, trace, diagnostics, failedStep }) {
   return {
     tool: 'verify-ui-property',
     ok,
@@ -642,8 +630,7 @@ function buildReport({ ok, error, seed, steps, startedAt, endpoint, webPort, lea
     failedStep,
     startedAt: new Date(startedAt).toISOString(),
     durationMs: Date.now() - startedAt,
-    leaseId,
-    instance,
+    sessionId,
     webPort,
     dataDir,
     endpoint: endpoint
@@ -655,28 +642,68 @@ function buildReport({ ok, error, seed, steps, startedAt, endpoint, webPort, lea
   }
 }
 
-async function runInner(options) {
+async function ensureBackend(root, options) {
+  try {
+    return await ensureBackendBinary(root, {
+      skipBuild: options.skipBuild,
+      log: (line) => console.log(`[verify-ui-property] ${line}`),
+    })
+  } catch (error) {
+    if (error instanceof BackendBinaryError) throw new VerificationError(error.message)
+    throw error
+  }
+}
+
+async function runExploration(options) {
   const startedAt = Date.now()
-  const webPort = requiredPort('EUCLI_INST_PORT_WEB')
-  const evidenceDir = path.resolve(requiredEnv('EUCLI_INST_EVIDENCE_DIR'))
-  const dataDir = path.resolve(requiredEnv('EUCLI_INST_DATA_DIR'))
-  const tempDir = path.resolve(requiredEnv('EUCLI_INST_TEMP_DIR'))
-  const leaseId = requiredEnv('EUCLI_INST_LEASE_ID')
-  const instance = requiredEnv('EUCLI_INST_INSTANCE')
+  const root = assertRepoRoot(DEFAULT_ROOT)
+  const backendBin = await ensureBackend(root, options)
+  console.log(`[verify-ui-property] backend=${backendBin} seed=${options.seed} steps=${options.steps}`)
+
+  const session = createSession('ch-ui-property', { repoRoot: root })
   const trace = []
+  let webPort = null
   let endpoint = null
   let diagnostics = null
   let browser = null
   let connection = null
   let currentStep = 0
   let currentAction = 'startup'
+  let keepOnFailure = false
 
   try {
-    endpoint = await loadDevEndpoint(webPort)
-    if (!samePath(endpoint.dataDir, dataDir)) throw new VerificationError(`开发端点数据目录不等于隔离 data 目录：${endpoint.dataDir}`)
-    if (!fs.existsSync(path.join(dataDir, '_meta.json'))) throw new VerificationError(`backend-rs 未在隔离目录写入数据：${dataDir}`)
+    webPort = session.trackPort(await reserveLoopbackPort())
+    const harnessProc = session.spawn(
+      'dev-web-harness',
+      process.execPath,
+      [
+        HARNESS_SCRIPT,
+        '--web-port',
+        String(webPort),
+        '--data-dir',
+        session.dataDir,
+        '--temp-dir',
+        session.tempDir,
+        '--backend-bin',
+        backendBin,
+      ],
+      {
+        cwd: root,
+        env: session.isolatedEnv({ CLIPBOARD_HISTORY_DISABLE_OS_MONITOR: '1' }),
+      },
+    )
 
-    browser = await launchBrowser({ userDataDir: path.join(tempDir, 'ui-property-browser-profile') })
+    endpoint = await waitForDevEndpoint(webPort, harnessProc)
+    session.trackPort(Number(new URL(endpoint.url).port))
+    session.trackPort(Number(new URL(endpoint.imageBaseUrl).port))
+    if (!samePath(endpoint.dataDir, session.dataDir)) {
+      throw new VerificationError(`开发端点数据目录不等于隔离 data 目录：${endpoint.dataDir}`)
+    }
+    if (!fs.existsSync(path.join(session.dataDir, '_meta.json'))) {
+      throw new VerificationError(`backend-rs 未在隔离目录写入数据：${session.dataDir}`)
+    }
+
+    browser = await launchBrowser({ userDataDir: path.join(session.tempDir, 'ui-property-browser-profile') })
     connection = await browser.openBlankPage()
     diagnostics = await enableDiagnostics(connection)
     await navigate(connection, `http://127.0.0.1:${webPort}/`)
@@ -713,6 +740,20 @@ async function runInner(options) {
     await delay(400)
     await assertHealth(connection, diagnostics, '收尾')
 
+    diagnostics.dispose()
+    diagnostics = null
+    connection.close()
+    connection = null
+    await browser.close()
+    browser = null
+
+    await session.stopAll()
+    await session.assertTrackedPortsClosed()
+    const regressions = path.join(root, REGRESSION_DIR)
+    if (fs.existsSync(regressions)) throw new VerificationError(`源码树残留 proptest-regressions：${regressions}`)
+    session.assertSentinelClean('verify-ui-property')
+    session.assertWorkspaceClean('verify-ui-property')
+
     const report = buildReport({
       ok: true,
       error: null,
@@ -721,17 +762,19 @@ async function runInner(options) {
       startedAt,
       endpoint,
       webPort,
-      leaseId,
-      instance,
-      dataDir,
+      sessionId: session.id,
+      dataDir: session.dataDir,
       trace,
-      diagnostics,
+      diagnostics: { consoleErrors: [], pageErrors: [] },
     })
-    const reportPath = writeReport(evidenceDir, 'ui-property-report.json', report)
+    writeReport(session.evidenceDir, 'ui-property-report.json', report)
     for (const entry of trace) console.log(`[verify-ui-property] trace #${entry.step} ${entry.action} | ${printableDetail(entry.detail)}`)
-    console.log(`[verify-ui-property] PASS | seed=${options.seed} steps=${options.steps} report=${reportPath}`)
-    printResult({ ok: true, seed: options.seed, steps: options.steps, webPort, leaseId, instance, trace, reportPath })
+    console.log(`PASS | 端口关闭 | port=${webPort}`)
+    console.log('PASS | 哨兵用户主目录零越界 | HOME/XDG/USERPROFILE/APPDATA/LOCALAPPDATA empty')
+    console.log('PASS | 源码仓零污染 | git status 前后一致且无 proptest-regressions')
+    console.log(`[verify-ui-property] ALL PASS | seed=${options.seed} steps=${options.steps} session=${session.id}`)
   } catch (error) {
+    keepOnFailure = true
     const report = buildReport({
       ok: false,
       error,
@@ -741,9 +784,8 @@ async function runInner(options) {
       startedAt,
       endpoint,
       webPort,
-      leaseId,
-      instance,
-      dataDir,
+      sessionId: session.id,
+      dataDir: session.dataDir,
       trace,
       diagnostics,
     })
@@ -768,7 +810,7 @@ async function runInner(options) {
     report.pageSnapshot = pageSnapshot
     let reportPath = null
     try {
-      reportPath = writeReport(evidenceDir, 'ui-property-report.json', report)
+      reportPath = writeReport(session.evidenceDir, 'ui-property-report.json', report)
     } catch (writeError) {
       console.error(`[verify-ui-property] 证据写入失败：${writeError.message}`)
     }
@@ -776,95 +818,13 @@ async function runInner(options) {
     for (const entry of trace) console.error(`[verify-ui-property] trace #${entry.step} ${entry.action} | ${printableDetail(entry.detail)}`)
     if (pageSnapshot) console.error(`[verify-ui-property] 页面快照：${JSON.stringify(pageSnapshot)}`)
     if (reportPath) console.error(`[verify-ui-property] report=${reportPath}`)
-    printResult({
-      ok: false,
-      seed: options.seed,
-      steps: options.steps,
-      failedStep: currentStep,
-      action: currentAction,
-      error: String(error instanceof Error ? error.message : error),
-      trace,
-      webPort,
-      leaseId,
-      instance,
-      reportPath,
-    })
-    process.exitCode = 1
+    throw error
   } finally {
     diagnostics?.dispose()
     connection?.close()
     if (browser) await browser.close()
+    await session.close({ keepDir: keepOnFailure, verifyPorts: false })
   }
-}
-
-function printResult(payload) {
-  process.stdout.write(`${RESULT_MARKER}${JSON.stringify(payload)}\n`)
-}
-
-/* ------------------------------------------------------------------ */
-/* 外层编排                                                            */
-/* ------------------------------------------------------------------ */
-
-async function ensureBackend(root, options) {
-  try {
-    return await ensureBackendBinary(root, {
-      skipBuild: options.skipBuild,
-      log: (line) => console.log(`[verify-ui-property] ${line}`),
-    })
-  } catch (error) {
-    if (error instanceof BackendBinaryError) throw new VerificationError(error.message)
-    throw error
-  }
-}
-
-async function runOuter(options) {
-  const root = assertRepoRoot(DEFAULT_ROOT)
-  const backendBin = await ensureBackend(root, options)
-  console.log(`[verify-ui-property] backend=${backendBin} seed=${options.seed} steps=${options.steps}`)
-  const before = captureGitStatus(root)
-
-  const eucliInst = process.platform === 'win32' ? 'eucli-inst.exe' : 'eucli-inst'
-  const args = [
-    'run',
-    '--manifest', MANIFEST_PATH,
-    '--var', `backend_bin=${backendBin}`,
-    '--',
-    process.execPath, SCRIPT_PATH, '--inner',
-    '--seed', String(options.seed),
-    '--steps', String(options.steps),
-  ]
-  console.log(`[verify-ui-property] > ${eucliInst} ${args.join(' ')}`)
-  const run = await runStreaming(eucliInst, args, { cwd: root })
-
-  const result = findResult(run.stdoutLines, RESULT_MARKER)
-  if (run.code !== 0) {
-    if (result && !result.ok) {
-      throw new VerificationError(
-        `内层探索失败（seed=${result.seed} step=${result.failedStep} action=${result.action}）：${result.error}`,
-      )
-    }
-    throw new VerificationError(`eucli-inst run 失败（exit=${run.code}${run.signal ? ` signal=${run.signal}` : ''}）`)
-  }
-  if (!result) throw new VerificationError('内层探索未输出结构化结果')
-  if (!result.ok) {
-    throw new VerificationError(`内层探索失败：seed=${result.seed} step=${result.failedStep} action=${result.action} ${result.error}`)
-  }
-
-  const portClosed = await waitForPortClosed(result.webPort)
-  if (!portClosed) throw new VerificationError(`端口未关闭：${result.webPort}`)
-  const leases = listLeases()
-  const released = assertLeaseReleased(leases, { leaseId: result.leaseId, instance: result.instance })
-  const regressions = path.join(root, REGRESSION_DIR)
-  if (fs.existsSync(regressions)) throw new VerificationError(`源码树残留 proptest-regressions：${regressions}`)
-  const after = captureGitStatus(root)
-  if (after !== before) {
-    throw new VerificationError(`Git 工作区在探索期间发生变化：\n${after}`)
-  }
-
-  console.log(`PASS | 端口关闭 | port=${result.webPort}`)
-  console.log(`PASS | 租约释放 | lease=${result.leaseId} ledger=${released.length}`)
-  console.log(`PASS | 源码仓零污染 | git status 前后一致且无 proptest-regressions`)
-  console.log(`[verify-ui-property] ALL PASS | seed=${result.seed} steps=${result.steps}`)
 }
 
 async function main() {
@@ -883,8 +843,7 @@ async function main() {
   }
 
   try {
-    if (options.inner) await runInner(options)
-    else await runOuter(options)
+    await runExploration(options)
   } catch (error) {
     console.error(`[verify-ui-property] ${error instanceof Error ? error.message : String(error)}`)
     if (process.exitCode !== 1) process.exitCode = error instanceof VerificationError ? 1 : 2

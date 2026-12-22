@@ -11,9 +11,14 @@ const IMAGE_PATH: &str = "/images";
 const MAX_REQUEST_LINE_BYTES: usize = 8192;
 const MAX_HEADERS: usize = 64;
 
-pub fn start_image_server(output_root: PathBuf, token: String) -> Result<String, String> {
-    let listener =
-        TcpListener::bind("127.0.0.1:0").map_err(|e| format!("绑定本地图片服务失败: {e}"))?;
+pub fn start_image_server(
+    output_root: PathBuf,
+    token: String,
+    port: u16,
+) -> Result<String, String> {
+    let bind_addr = format!("127.0.0.1:{port}");
+    let listener = TcpListener::bind(&bind_addr)
+        .map_err(|e| format!("绑定本地图片服务地址 {bind_addr} 失败: {e}"))?;
     let addr = listener
         .local_addr()
         .map_err(|e| format!("读取图片服务地址失败: {e}"))?;

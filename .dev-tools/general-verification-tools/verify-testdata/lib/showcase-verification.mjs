@@ -218,7 +218,7 @@ export async function verifyShowcaseInLease({
   const fixtureHistory = readJson(path.join(showcaseDir, 'history.json'))
   const fixtureSettings = readJson(path.join(showcaseDir, 'settings.json'))
   const endpoint = await loadDevEndpoint(webPort)
-  expect(checks, '开发端点数据目录等于租约 data 目录', samePath(endpoint.dataDir, leaseDataDir), endpoint.dataDir)
+  expect(checks, '开发端点数据目录等于隔离 data 目录', samePath(endpoint.dataDir, leaseDataDir), endpoint.dataDir)
 
   let browser = null
   let connection = null
