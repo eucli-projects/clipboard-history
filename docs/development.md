@@ -25,13 +25,15 @@ pnpm run apps:version:check  # 校验版本号一致性
 | --- | --- |
 | `node scripts/run-eucli-actions.mjs --list` | 查看全部可用动作名 |
 | `node scripts/run-eucli-actions.mjs verify-static` | 静态门禁：TS/ESLint/双 Rust crate Clippy + 密钥扫描 + 版本一致性 |
-| `node scripts/run-eucli-actions.mjs verify-unit` | 全量单测与属性测试（构建脚本、前端、属性测试、双 Rust crate、密钥扫描、测试数据与自隔离单测） |
+| `node scripts/run-eucli-actions.mjs verify-unit` | 全量单测与属性测试（构建脚本、前端、属性测试、双 Rust crate、密钥扫描、测试数据、自隔离与 `ci-route` 自测） |
 | `node scripts/run-eucli-actions.mjs package` | 正式编译并装配 Windows 商店基础成品包（zip） |
-| `node scripts/run-eucli-actions.mjs verify-instances` | 全量自隔离实机验收（`verify-isolation` → `verify-testdata` → `verify-ui-light` → `verify-ui-property` → `verify-desktop-silent`） |
+| `node scripts/run-eucli-actions.mjs verify-instances` | 默认路由到云端 CI 执行全量自隔离实机验收（未提交/未推送时拦截并提示，复用已有结果或按 30 秒间隔接管） |
+| `node scripts/run-eucli-actions.mjs verify-instances-local` | 本机兜底：全量自隔离实机验收（`verify-isolation` → `verify-testdata` → `verify-ui-light` → `verify-ui-property` → `verify-desktop-silent`） |
 | `node scripts/run-eucli-actions.mjs ci-status` | 查看云端 CI 最近 5 次运行状态（`gh run list --limit 5`） |
 | `node scripts/run-eucli-actions.mjs ci-watch` | 以 30 秒轮询间隔跟随云端 CI 运行并在失败时返回非零退出码（`gh run watch --interval 30 --exit-status`） |
 | `eucli-run run clipboard-history verify-fast` | 本地快速闭环：静态检查 + 属性测试 + 轻量界面验收 |
-| `eucli-run run clipboard-history verify-all` | 本地整仓全量验收：静态 + 全部单测 + 全部实机自隔离验收 |
+| `eucli-run run clipboard-history verify-all` | 默认路由到云端 CI 执行整仓全量验收（复用已有结果或按 30 秒间隔接管） |
+| `eucli-run run clipboard-history verify-all-local` | 本机兜底：整仓全量验收（`verify-static` → `verify-unit` → `verify-instances-local`） |
 | `eucli-run run clipboard-history testdata-list` | 查看测试数据生成器预设与主题清单 |
 
 常用单点入口：
@@ -44,8 +46,9 @@ pnpm run lint                # 统一静态检查（tsc + eslint + 双 Rust crat
 node .dev-tools/general-verification-tools/verify-secret-scan/run.mjs       # 静态密钥扫描
 node .dev-tools/general-verification-tools/verify-static-lint/run.mjs --rust-test  # 双 Rust crate 单测与 proptest
 
-# 自隔离工具与验证器单测
+# 自隔离工具、验证器与云端路由单测
 node --test ".dev-tools/common/localinst/**/*.test.mjs" ".dev-tools/general-verification-tools/verify-isolation/**/*.test.mjs"
+node --test ".dev-tools/ci-route/**/*.test.mjs"
 
 # 测试数据：生成器能力清单与单元测试
 node .dev-tools/eucli-testdata/cli.mjs list
@@ -82,13 +85,13 @@ node .dev-tools/general-verification-tools/verify-desktop-silent/run.mjs
 
 验证全程开启 `CLIPBOARD_HISTORY_DISABLE_OS_MONITOR=1` / `-disable-os-monitor`，绝不读写宿主机系统剪贴板；优先复用已装配包（`dist-app/v5-windows/package/`）或 `src-tauri/binaries` 中未陈旧的 sidecar，避免云端 CI 重复编译。
 
-验证原子的职责、参数与产物落点见 [.dev-tools/general-verification-tools/README.md](../.dev-tools/general-verification-tools/README.md)。
+验证原子的职责、参数与产物落点见 [.dev-tools/general-verification-tools/README.md](../.dev-tools/general-verification-tools/README.md)，默认云端 CI 路由机制见 [.dev-tools/ci-route/README.md](../.dev-tools/ci-route/README.md)。
 
 ## Windows 云端 CI 与分支协作流
 
 仓库通过 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 在 GitHub Actions `windows-latest` 上运行完整云端验证（直接调用 `node scripts/run-eucli-actions.mjs`）：
 
-- **云端自动执行**：`verify-static`（静态检查、密钥扫描、版本校验）→ `verify-unit`（全量单测、属性测试与自隔离单测）→ `package`（Windows 正式编译、元数据核验与成品 zip 打包）→ `verify-instances`（Windows 真实双实例自隔离、测试数据实机、轻量 UI、随机 UI 属性探索与完整静默实机档验收），并上传 14 天构建产物。
+- **云端自动执行**：`verify-static`（静态检查、密钥扫描、版本校验）→ `verify-unit`（全量单测、属性测试、自隔离与 `ci-route` 自测）→ `package`（Windows 正式编译、元数据核验与成品 zip 打包）→ `verify-instances-local`（`runner.os == 'Windows'`，复用成品包零重复编译执行双实例自隔离、测试数据实机、轻量 UI、随机 UI 属性探索与完整静默实机档验收，避免触发 `ci-route` 防递归守卫），并上传 14 天构建产物。
 
 推荐日常协作流程：
 

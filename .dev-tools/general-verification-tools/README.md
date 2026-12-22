@@ -23,10 +23,12 @@
 | 封装 | 串行动作 | 用途 |
 | --- | --- | --- |
 | `verify-static` | `atom-static-lint` → `atom-secret-scan` → `atom-version-check` | 静态检查、密钥扫描与版本一致性 |
-| `verify-unit` | `atom-test-build` → `atom-test-unit` → `atom-test-property` → `atom-test-rust` → `atom-test-secret-scan` → `atom-test-testdata` → `atom-test-localinst` | 构建脚本单测、前端单测、属性测试、Rust 测试、密钥扫描、测试数据工具与自隔离单测 |
+| `verify-unit` | `atom-test-build` → `atom-test-unit` → `atom-test-property` → `atom-test-rust` → `atom-test-secret-scan` → `atom-test-testdata` → `atom-test-localinst` → `atom-test-ci-route` | 构建脚本单测、前端单测、属性测试、Rust 测试、密钥扫描、测试数据工具、自隔离与云端路由自测 |
 | `verify-ui-fast` | `atom-ui-light` → `atom-ui-property` | 轻量界面链路 + 随机 UI 属性探索 |
-| `verify-instances` | `atom-verify-isolation` → `atom-inst-testdata` → `verify-ui-fast` → `atom-desktop-silent` | 全量实机自隔离验收（无外部租约服务依赖，云端 Windows CI 与本地共享） |
-| `verify-all` | `verify-static` → `verify-unit` → `verify-instances` | 全量收口：静态、单测与全部实机隔离验收 |
+| `verify-instances` | `ci-route`（默认路由至云端 CI） | 默认接管/触发云端 CI 全量实机自隔离验收 |
+| `verify-instances-local` | `atom-verify-isolation` → `atom-inst-testdata` → `verify-ui-fast` → `atom-desktop-silent` | 本机兜底与 Windows 云端 CI 实际执行的实机自隔离验收 |
+| `verify-all` | `ci-route`（默认路由至云端 CI） | 默认接管/触发云端 CI 整仓全量验收 |
+| `verify-all-local` | `verify-static` → `verify-unit` → `verify-instances-local` | 本机兜底的全量收口：静态、单测与全部实机隔离验收 |
 | `verify-fast` | `verify-static` → `atom-test-property` → `atom-ui-light` | 静态检查、属性测试与轻量界面链路 |
 
 在仓库根运行封装：
@@ -37,15 +39,18 @@ node scripts/run-eucli-actions.mjs verify-static
 node scripts/run-eucli-actions.mjs verify-unit
 node scripts/run-eucli-actions.mjs package
 node scripts/run-eucli-actions.mjs verify-instances
+node scripts/run-eucli-actions.mjs verify-instances-local
 
 eucli-run run clipboard-history verify-static
 eucli-run run clipboard-history verify-unit
 eucli-run run clipboard-history verify-instances
+eucli-run run clipboard-history verify-instances-local
 eucli-run run clipboard-history verify-all
+eucli-run run clipboard-history verify-all-local
 eucli-run run clipboard-history verify-fast
 ```
 
-封装统一由 `scripts/run-eucli-actions.mjs` 读取 `eucli-run.json` 并按动作名串行执行，支持 `--list`、`--manifest <path>`，失败立即透传子进程非零退出码；任意封装也可嵌套引用其他封装，循环引用与超深嵌套会被拒绝。GitHub Actions Windows 云端 CI 直接串行执行 `verify-static` → `verify-unit` → `package` → `verify-instances`。
+封装统一由 `scripts/run-eucli-actions.mjs` 读取 `eucli-run.json` 并按动作名串行执行，支持 `--list`、`--manifest <path>`，失败立即透传子进程非零退出码；任意封装也可嵌套引用其他封装，循环引用与超深嵌套会被拒绝。默认路由由 [`.dev-tools/ci-route/`](../ci-route/README.md) 负责；GitHub Actions Windows 云端 CI 直接串行执行 `verify-static` → `verify-unit` → `package` → `verify-instances-local`（避免触发 `ci-route` 防递归守卫）。
 
 ## 属性测试种子
 
