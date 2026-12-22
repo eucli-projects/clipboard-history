@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * 完整静默实机档托管进程：把装配好的桌面客户端复制到隔离临时目录，
- * 写入指向隔离数据目录的 launch.local.json，并以初始隐藏窗口的宿主参数静默启动。
- * 纯 Node ESM，零第三方依赖。
+ * 完整静默实机档启动器：把装配好的桌面客户端复制到隔离临时目录，
+ * 通过 CLI 参数（--instance / --data-dir / --cdp-port / --fw-launched --fw-action hide）静默启动。
+ * 纯 Node ESM，零第三方依赖；支持 CLI 参数与环境变量（严格优先级 CLI > Env）。
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -13,7 +13,6 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(SCRIPT_DIR, '..')
 const APP_EXE = 'clipboard-history-app.exe'
 const BACKEND_EXE = 'clipboard-history-backend.exe'
-const LAUNCH_CONFIG_FILE = 'launch.local.json'
 const DEFAULT_STAGE_CANDIDATES = [
   path.join(ROOT, 'dist-app', 'v5-windows', 'package'),
   path.join(ROOT, 'dist-app', 'v5-windows-dev', 'package'),
@@ -22,16 +21,19 @@ const DEFAULT_STAGE_CANDIDATES = [
 const USAGE = `用法：node scripts/launch-desktop-silent.mjs [选项]
 
 选项：
-  --app-dir <dir>  装配包目录（可以是 package 本体或其上一级 stage 目录）
-  -h, --help       显示本帮助
+  --app-dir <dir>    装配包目录（可以是 package 本体或其上一级 stage 目录）
+  --data-dir <dir>   隔离数据根目录
+  --temp-dir <dir>   隔离临时目录（应用副本落点）
+  --cdp-port <port>  WebView2 CDP 端口（1024-65535）
+  --instance <name>  单实例名
+  -h, --help         显示本帮助
 
-环境变量（由 launch/eucli-inst-desktop.toml 注入）：
-  CLIPBOARD_HISTORY_DESKTOP_DATA_DIR       隔离数据目录
-  CLIPBOARD_HISTORY_DESKTOP_TEMP_DIR       隔离临时目录（应用副本落点）
-  CLIPBOARD_HISTORY_DESKTOP_USER_DATA_DIR  隔离用户数据目录（AppData / 单实例状态）
-  CLIPBOARD_HISTORY_DESKTOP_CDP_PORT       WebView2 CDP 端口
-  CLIPBOARD_HISTORY_DESKTOP_INSTANCE       单实例名
-  CLIPBOARD_HISTORY_DESKTOP_APP_DIR        装配包目录（可被 --app-dir 覆盖）`
+环境变量（可被同名 CLI 参数覆盖）：
+  CLIPBOARD_HISTORY_DESKTOP_APP_DIR     装配包目录
+  CLIPBOARD_HISTORY_DESKTOP_DATA_DIR    隔离数据根目录
+  CLIPBOARD_HISTORY_DESKTOP_TEMP_DIR    隔离临时目录
+  CLIPBOARD_HISTORY_DESKTOP_CDP_PORT    WebView2 CDP 端口
+  CLIPBOARD_HISTORY_DESKTOP_INSTANCE    单实例名`
 
 function isFile(candidate) {
   try {
@@ -42,21 +44,26 @@ function isFile(candidate) {
 }
 
 function parseArgs(argv) {
-  const options = { appDir: '', help: false }
+  const options = { help: false }
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index]
-    if (token === '-h' || token === '--help') {
-      options.help = true
-      continue
-    }
-    if (token === '--app-dir') {
-      const value = argv[index + 1]
-      if (value === undefined || value.startsWith('--')) throw new Error('--app-dir 缺少取值')
-      options.appDir = value
+    const readVal = (flag) => {
+      if (index + 1 >= argv.length) throw new Error(`${flag} 缺少取值`)
       index += 1
-      continue
+      return argv[index]
     }
-    throw new Error(`未知参数：${token}`)
+    if (token === '-h' || token === '--help') options.help = true
+    else if (token === '--app-dir') options.appDir = readVal('--app-dir')
+    else if (token.startsWith('--app-dir=')) options.appDir = token.slice('--app-dir='.length)
+    else if (token === '--data-dir') options.dataDir = readVal('--data-dir')
+    else if (token.startsWith('--data-dir=')) options.dataDir = token.slice('--data-dir='.length)
+    else if (token === '--temp-dir') options.tempDir = readVal('--temp-dir')
+    else if (token.startsWith('--temp-dir=')) options.tempDir = token.slice('--temp-dir='.length)
+    else if (token === '--cdp-port') options.cdpPort = readVal('--cdp-port')
+    else if (token.startsWith('--cdp-port=')) options.cdpPort = token.slice('--cdp-port='.length)
+    else if (token === '--instance') options.instance = readVal('--instance')
+    else if (token.startsWith('--instance=')) options.instance = token.slice('--instance='.length)
+    else throw new Error(`未知参数：${token}`)
   }
   return options
 }
@@ -88,22 +95,22 @@ export function resolveAppDir(explicit = '') {
   throw new Error(`未找到桌面装配包（${APP_EXE}），候选：${candidates.join(' | ') || '(空)'}`)
 }
 
-function requiredEnv(name) {
-  const value = String(process.env[name] || '').trim()
-  if (!value) throw new Error(`缺少环境变量 ${name}（应由 launch/eucli-inst-desktop.toml 注入）`)
+function readRequired(cliVal, envName) {
+  const value = cliVal !== undefined ? String(cliVal).trim() : String(process.env[envName] || '').trim()
+  if (!value) throw new Error(`缺少必需配置（CLI 或环境变量 ${envName}）`)
   return value
 }
 
-function requiredDir(name) {
-  const dir = path.resolve(requiredEnv(name))
+function readDir(cliVal, envName) {
+  const dir = path.resolve(readRequired(cliVal, envName))
   fs.mkdirSync(dir, { recursive: true })
   return dir
 }
 
-function resolvePort() {
-  const raw = requiredEnv('CLIPBOARD_HISTORY_DESKTOP_CDP_PORT')
+function resolvePort(cliVal) {
+  const raw = readRequired(cliVal, 'CLIPBOARD_HISTORY_DESKTOP_CDP_PORT')
   const port = Number(raw)
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`CDP 端口不合法：${raw}`)
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error(`CDP 端口不合法（1024-65535）：${raw}`)
   return port
 }
 
@@ -113,14 +120,6 @@ function sanitizeInstance(raw) {
     .replace(/[^A-Za-z0-9._-]/g, '-')
     .replace(/^[^A-Za-z0-9]+/, '')
   return cleaned || `clipboard-history-${process.pid}`
-}
-
-function withCdpPort(existing, port) {
-  const stripped = String(existing || '')
-    .split(/\s+/)
-    .filter((token) => token && !token.startsWith('--remote-debugging-port='))
-  stripped.push(`--remote-debugging-port=${port}`)
-  return stripped.join(' ')
 }
 
 function forwardLines(stream, prefix) {
@@ -167,44 +166,49 @@ async function main() {
   }
 
   const appDir = resolveAppDir(options.appDir)
-  const dataDir = requiredDir('CLIPBOARD_HISTORY_DESKTOP_DATA_DIR')
-  const tempDir = requiredDir('CLIPBOARD_HISTORY_DESKTOP_TEMP_DIR')
-  const userDataDir = requiredDir('CLIPBOARD_HISTORY_DESKTOP_USER_DATA_DIR')
-  const cdpPort = resolvePort()
-  const instance = sanitizeInstance(requiredEnv('CLIPBOARD_HISTORY_DESKTOP_INSTANCE'))
+  const dataDir = readDir(options.dataDir, 'CLIPBOARD_HISTORY_DESKTOP_DATA_DIR')
+  const tempDir = readDir(options.tempDir, 'CLIPBOARD_HISTORY_DESKTOP_TEMP_DIR')
+  const cdpPort = resolvePort(options.cdpPort)
+  const instance = sanitizeInstance(readRequired(options.instance, 'CLIPBOARD_HISTORY_DESKTOP_INSTANCE'))
 
   const appCopyDir = path.join(tempDir, 'desktop-app')
   fs.rmSync(appCopyDir, { recursive: true, force: true })
   fs.cpSync(appDir, appCopyDir, { recursive: true })
 
-  const launchConfig = { instance, dataDir }
-  fs.writeFileSync(path.join(appCopyDir, LAUNCH_CONFIG_FILE), `${JSON.stringify(launchConfig, null, 2)}\n`, 'utf8')
-
-  const localAppData = path.join(userDataDir, 'AppData', 'Local')
-  const roamingAppData = path.join(userDataDir, 'AppData', 'Roaming')
   const processTemp = path.join(tempDir, 'tmp')
   const poisonWebview2EnvDir = path.join(tempDir, 'poison-webview2-env')
-  for (const dir of [localAppData, roamingAppData, processTemp]) fs.mkdirSync(dir, { recursive: true })
+  fs.mkdirSync(processTemp, { recursive: true })
   fs.rmSync(poisonWebview2EnvDir, { recursive: true, force: true })
 
   const childEnv = {
     ...process.env,
-    LOCALAPPDATA: localAppData,
-    APPDATA: roamingAppData,
     TEMP: processTemp,
     TMP: processTemp,
     CLIPBOARD_HISTORY_DISABLE_OS_MONITOR: '1',
     WEBVIEW2_USER_DATA_FOLDER: poisonWebview2EnvDir,
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: withCdpPort(process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, cdpPort),
   }
 
   let stopping = false
-  const child = spawn(path.join(appCopyDir, APP_EXE), ['--fw-action', 'hide'], {
-    cwd: appCopyDir,
-    env: childEnv,
-    windowsHide: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
+  const child = spawn(
+    path.join(appCopyDir, APP_EXE),
+    [
+      '--instance',
+      instance,
+      '--data-dir',
+      dataDir,
+      '--cdp-port',
+      String(cdpPort),
+      '--fw-launched',
+      '--fw-action',
+      'hide',
+    ],
+    {
+      cwd: appCopyDir,
+      env: childEnv,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  )
   forwardLines(child.stdout, '[desktop]')
   forwardLines(child.stderr, '[desktop:err]')
 

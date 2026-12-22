@@ -25,12 +25,13 @@ pnpm run apps:version:check  # 校验版本号一致性
 | --- | --- |
 | `node scripts/run-eucli-actions.mjs --list` | 查看全部可用动作名 |
 | `node scripts/run-eucli-actions.mjs verify-static` | 静态门禁：TS/ESLint/双 Rust crate Clippy + 密钥扫描 + 版本一致性 |
-| `node scripts/run-eucli-actions.mjs verify-unit` | 全量单测与属性测试（构建脚本、前端、属性测试、双 Rust crate、密钥扫描与测试数据工具自测） |
+| `node scripts/run-eucli-actions.mjs verify-unit` | 全量单测与属性测试（构建脚本、前端、属性测试、双 Rust crate、密钥扫描、测试数据与自隔离单测） |
 | `node scripts/run-eucli-actions.mjs package` | 正式编译并装配 Windows 商店基础成品包（zip） |
+| `node scripts/run-eucli-actions.mjs verify-instances` | 全量自隔离实机验收（`verify-isolation` → `verify-testdata` → `verify-ui-light` → `verify-ui-property` → `verify-desktop-silent`） |
 | `node scripts/run-eucli-actions.mjs ci-status` | 查看云端 CI 最近 5 次运行状态（`gh run list --limit 5`） |
 | `node scripts/run-eucli-actions.mjs ci-watch` | 以 30 秒轮询间隔跟随云端 CI 运行并在失败时返回非零退出码（`gh run watch --interval 30 --exit-status`） |
 | `eucli-run run clipboard-history verify-fast` | 本地快速闭环：静态检查 + 属性测试 + 轻量界面验收 |
-| `eucli-run run clipboard-history verify-all` | 本地整仓全量验收：静态 + 全部单测 + 界面快检 + 测试数据实机 + 完整静默实机档 |
+| `eucli-run run clipboard-history verify-all` | 本地整仓全量验收：静态 + 全部单测 + 全部实机自隔离验收 |
 | `eucli-run run clipboard-history testdata-list` | 查看测试数据生成器预设与主题清单 |
 
 常用单点入口：
@@ -43,6 +44,9 @@ pnpm run lint                # 统一静态检查（tsc + eslint + 双 Rust crat
 node .dev-tools/general-verification-tools/verify-secret-scan/run.mjs       # 静态密钥扫描
 node .dev-tools/general-verification-tools/verify-static-lint/run.mjs --rust-test  # 双 Rust crate 单测与 proptest
 
+# 自隔离工具与验证器单测
+node --test ".dev-tools/common/localinst/**/*.test.mjs" ".dev-tools/general-verification-tools/verify-isolation/**/*.test.mjs"
+
 # 测试数据：生成器能力清单与单元测试
 node .dev-tools/eucli-testdata/cli.mjs list
 node --test ".dev-tools/eucli-testdata/tests/**/*.test.mjs" ".dev-tools/general-verification-tools/verify-testdata/**/*.test.mjs"
@@ -54,40 +58,37 @@ node --test ".dev-tools/eucli-testdata/tests/**/*.test.mjs" ".dev-tools/general-
 $env:PROPERTY_SEED = '42'; $env:PROPERTY_NUM_RUNS = '1000'; pnpm run test:property
 ```
 
-## 双模隔离沙箱验证
+## 仓内自隔离实机验证
 
-轻量前端档与完整静默实机档都经本机 `eucli-inst` 申请租约、分配端口与隔离目录，并核验租约释放、端口关闭与源码仓零污染：
+全部实机验证基于仓内零依赖 `.dev-tools/common/localinst/` 会话驱动，无需任何外部租约守护进程；支持同机多实例并发、哨兵用户主目录零越界核验、端口关闭核验与源码仓零污染核验：
 
 ```powershell
-# 轻量前端档：真实 backend-rs + Vite，无头浏览器验证界面与后台链路
+# 完整自隔离自检：双侧车/双桌面并发、数据目录锁冲突、端口冲突、参数优先级（CLI > Env > launch.local.json）
+node .dev-tools/general-verification-tools/verify-isolation/run.mjs
+
+# 轻量前端档：真实 backend-rs + Vite，原生 CDP 无头浏览器验证界面与后台链路
 node .dev-tools/general-verification-tools/verify-ui-light/run.mjs
 
 # 随机 UI 属性探索：固定种子驱动随机界面操作，逐步校验时序不变量
 node .dev-tools/general-verification-tools/verify-ui-property/run.mjs
 node .dev-tools/general-verification-tools/verify-ui-property/run.mjs --seed 42 --steps 80
 
-# 测试数据端到端：生成器自检 + 租约装载 showcase + 故障样本负向核验
+# 测试数据端到端：生成器自检 + 隔离会话装载 showcase + 故障样本负向核验
 node .dev-tools/general-verification-tools/verify-testdata/run.mjs
 
-# 完整静默实机档：隔离桌面副本，CDP 验证 WebView2、侧车、数据落点与无可见窗口
-# 未显式指定 --app-dir 时自动选择不陈旧于源码的最新装配包，缺失或陈旧时自动构建 dev 包
+# 完整静默实机档：隔离桌面副本，原生 CDP 验证 WebView2、侧车、数据落点与无可见窗口
 node .dev-tools/general-verification-tools/verify-desktop-silent/run.mjs
 ```
 
-`verify-ui-light` 与 `verify-ui-property` 在 backend-rs 源码晚于已编译 sidecar 时会自动重建，避免沿用过旧二进制；`--skip-build` 可显式关闭该行为。
-
-两份清单分别位于 `launch/eucli-inst.toml` 与 `launch/eucli-inst-desktop.toml`；验证全程不向宿主机系统剪贴板写入数据，并跳过 OS 剪贴板轮询。
+验证全程开启 `CLIPBOARD_HISTORY_DISABLE_OS_MONITOR=1` / `-disable-os-monitor`，绝不读写宿主机系统剪贴板；优先复用已装配包（`dist-app/v5-windows/package/`）或 `src-tauri/binaries` 中未陈旧的 sidecar，避免云端 CI 重复编译。
 
 验证原子的职责、参数与产物落点见 [.dev-tools/general-verification-tools/README.md](../.dev-tools/general-verification-tools/README.md)。
 
-`eucli-run.json` 提供对应的 `atom-*` 原子与 `verify-static` / `verify-unit` / `verify-ui-fast` / `verify-all` / `verify-fast` 薄封装，具体动作清单以该文件为准。`verify-all` 按静态检查、单元测试、轻量界面、测试数据实机与完整静默实机档的顺序串行执行，任一失败立即透传非零退出码。
-
 ## Windows 云端 CI 与分支协作流
 
-仓库通过 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 在 GitHub Actions `windows-latest` 上运行薄外壳云端验证（直接调用 `node scripts/run-eucli-actions.mjs`）：
+仓库通过 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 在 GitHub Actions `windows-latest` 上运行完整云端验证（直接调用 `node scripts/run-eucli-actions.mjs`）：
 
-- **云端自动执行**：`verify-static`（静态检查、密钥扫描、版本校验）→ `verify-unit`（全量单测与属性测试）→ `package`（Windows 正式编译、元数据核验与成品 zip 打包，并上传 14 天构建产物）。
-- **暂留本地边界**：依赖 `eucli-inst` 租约的界面与静默实机验收（`verify-ui-fast`、`atom-inst-testdata`、`atom-desktop-silent`）暂维持本地执行，不强塞进云端 CI。
+- **云端自动执行**：`verify-static`（静态检查、密钥扫描、版本校验）→ `verify-unit`（全量单测、属性测试与自隔离单测）→ `package`（Windows 正式编译、元数据核验与成品 zip 打包）→ `verify-instances`（Windows 真实双实例自隔离、测试数据实机、轻量 UI、随机 UI 属性探索与完整静默实机档验收），并上传 14 天构建产物。
 
 推荐日常协作流程：
 
@@ -97,7 +98,7 @@ git switch main
 git pull --ff-only
 git switch -c feat/your-feature
 
-# 2. 本地改完后推分支，自动触发云端 Windows CI 全检与打包
+# 2. 本地改完后推分支，自动触发云端 Windows CI 全检、打包与实机验证
 #    推送 feat/**、fix/**、chore/**、ci/** 会自动触发工作流
 git push -u origin feat/your-feature
 node scripts/run-eucli-actions.mjs ci-status   # 查看最近 5 次云端运行（gh run list --limit 5）

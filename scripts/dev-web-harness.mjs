@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * 浏览器直连档托管进程：在 eucli-inst 租约内启动真实 backend-rs（解析 stdout ready JSON），
+ * 浏览器直连档托管进程：启动真实 backend-rs（解析 stdout ready JSON），
  * 再启动 Vite dev server，并通过 /__clipboard_history_dev_endpoint 暴露连接元数据。
- * 纯 Node ESM，零第三方依赖；Vite 由仓库既有 devDependency 提供，以子进程运行。
+ * 支持 CLI 参数与环境变量（严格优先级 CLI > Env），纯 Node ESM，零第三方依赖。
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -22,9 +22,35 @@ const BACKEND_EXE_BASE = 'clipboard-history-backend'
 
 class HarnessError extends Error {}
 
-function requiredEnv(name) {
-  const value = String(process.env[name] || '').trim()
-  if (!value) throw new HarnessError(`缺少环境变量 ${name}（应由 launch/eucli-inst.toml 注入）`)
+function parseCliArgs(argv) {
+  const out = {}
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i]
+    const readVal = (flag) => {
+      if (i + 1 >= argv.length) throw new HarnessError(`参数 ${flag} 缺少取值`)
+      i += 1
+      return argv[i]
+    }
+    if (token === '--web-port') out.webPort = readVal('--web-port')
+    else if (token.startsWith('--web-port=')) out.webPort = token.slice('--web-port='.length)
+    else if (token === '--data-dir') out.dataDir = readVal('--data-dir')
+    else if (token.startsWith('--data-dir=')) out.dataDir = token.slice('--data-dir='.length)
+    else if (token === '--temp-dir') out.tempDir = readVal('--temp-dir')
+    else if (token.startsWith('--temp-dir=')) out.tempDir = token.slice('--temp-dir='.length)
+    else if (token === '--backend-bin') out.backendBin = readVal('--backend-bin')
+    else if (token.startsWith('--backend-bin=')) out.backendBin = token.slice('--backend-bin='.length)
+    else if (token === '--backend-port') out.backendPort = readVal('--backend-port')
+    else if (token.startsWith('--backend-port=')) out.backendPort = token.slice('--backend-port='.length)
+    else if (token === '--vite-cache-dir') out.viteCacheDir = readVal('--vite-cache-dir')
+    else if (token.startsWith('--vite-cache-dir=')) out.viteCacheDir = token.slice('--vite-cache-dir='.length)
+    else throw new HarnessError(`未知参数：${token}`)
+  }
+  return out
+}
+
+function readRequired(cliVal, envName) {
+  const value = cliVal !== undefined ? String(cliVal).trim() : String(process.env[envName] || '').trim()
+  if (!value) throw new HarnessError(`缺少必需配置（CLI 或环境变量 ${envName}）`)
   return value
 }
 
@@ -36,25 +62,18 @@ function isFile(candidate) {
   }
 }
 
-function resolvePort(name) {
-  const raw = requiredEnv(name)
+function resolvePort(cliVal, envName, { allowZero = false, optional = false } = {}) {
+  const raw = cliVal !== undefined ? String(cliVal).trim() : String(process.env[envName] || '').trim()
+  if (!raw) {
+    if (optional) return null
+    throw new HarnessError(`缺少必需端口配置（CLI 或环境变量 ${envName}）`)
+  }
   const port = Number(raw)
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new HarnessError(`端口环境变量 ${name} 不合法：${raw}`)
+  const valid = Number.isInteger(port) && ((port >= 1 && port <= 65535) || (allowZero && port === 0))
+  if (!valid) {
+    throw new HarnessError(`端口配置不合法（${envName}）：${raw}`)
   }
   return port
-}
-
-function resolveDataDir() {
-  const dataDir = path.resolve(requiredEnv('CLIPBOARD_HISTORY_DEV_DATA_DIR'))
-  fs.mkdirSync(dataDir, { recursive: true })
-  return dataDir
-}
-
-function resolveTempDir() {
-  const tempDir = path.resolve(requiredEnv('CLIPBOARD_HISTORY_DEV_TEMP_DIR'))
-  fs.mkdirSync(tempDir, { recursive: true })
-  return tempDir
 }
 
 function hostTuple() {
@@ -69,14 +88,23 @@ function executableName(tuple) {
 }
 
 /**
- * 定位已编译的 backend-rs：显式环境变量 > src-tauri/binaries 宿主三元组 > 唯一候选 > 默认编译目录。
+ * 定位已编译的 backend-rs：显式参数/环境变量 > 已装配包内 sidecar > src-tauri/binaries > 默认编译目录。
  */
-export function resolveBackendBinary(root, env = process.env) {
-  const explicit = String(env.CLIPBOARD_HISTORY_BACKEND_BIN || '').trim()
+export function resolveBackendBinary(root, env = process.env, explicitCli = '') {
+  const explicit = String(explicitCli || env.CLIPBOARD_HISTORY_BACKEND_BIN || '').trim()
   if (explicit) {
     const resolved = path.resolve(explicit)
-    if (!isFile(resolved)) throw new HarnessError(`CLIPBOARD_HISTORY_BACKEND_BIN 指向的文件不存在：${resolved}`)
+    if (!isFile(resolved)) throw new HarnessError(`backend 二进制文件不存在：${resolved}`)
     return resolved
+  }
+
+  const plainName = process.platform === 'win32' ? `${BACKEND_EXE_BASE}.exe` : BACKEND_EXE_BASE
+  for (const rel of [
+    path.join('dist-app', 'v5-windows', 'package', plainName),
+    path.join('dist-app', 'v5-windows-dev', 'package', plainName),
+  ]) {
+    const candidate = path.join(root, rel)
+    if (isFile(candidate)) return candidate
   }
 
   const binariesDir = path.join(root, 'src-tauri', 'binaries')
@@ -94,13 +122,12 @@ export function resolveBackendBinary(root, env = process.env) {
       .filter(isFile)
     if (candidates.length === 1) return candidates[0]
     if (candidates.length > 1) {
-      throw new HarnessError(`src-tauri/binaries 存在多个 backend 候选，请通过 CLIPBOARD_HISTORY_BACKEND_BIN 指定：${candidates.join(', ')}`)
+      throw new HarnessError(`src-tauri/binaries 存在多个 backend 候选，请通过 --backend-bin 或 CLIPBOARD_HISTORY_BACKEND_BIN 指定：${candidates.join(', ')}`)
     }
   }
 
-  const fallbackName = process.platform === 'win32' ? `${BACKEND_EXE_BASE}.exe` : BACKEND_EXE_BASE
   for (const profile of ['debug', 'release']) {
-    const candidate = path.join(root, 'backend-rs', 'target', profile, fallbackName)
+    const candidate = path.join(root, 'backend-rs', 'target', profile, plainName)
     if (isFile(candidate)) return candidate
   }
   throw new HarnessError('未找到已编译的 clipboard-history-backend')
@@ -210,22 +237,46 @@ async function waitForViteReady(port) {
 
 function terminate(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return
+  if (process.platform === 'win32' && child.pid) {
+    spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+      stdio: 'ignore',
+      windowsHide: true,
+    })
+    return
+  }
   try {
-    child.kill()
+    child.kill('SIGTERM')
   } catch {
-    // 托管进程树由 eucli-inst 的 Job Object 兜底回收。
+    // 子进程已退出时无需处理。
   }
 }
 
 async function main() {
-  const backendBin = resolveBackendBinary(ROOT)
-  const dataDir = resolveDataDir()
-  const tempDir = resolveTempDir()
-  const webPort = resolvePort('CLIPBOARD_HISTORY_DEV_WEB_PORT')
+  const cli = parseCliArgs(process.argv.slice(2))
+  const backendBin = resolveBackendBinary(ROOT, process.env, cli.backendBin)
+  const dataDir = path.resolve(readRequired(cli.dataDir, 'CLIPBOARD_HISTORY_DEV_DATA_DIR'))
+  const tempDir = path.resolve(readRequired(cli.tempDir, 'CLIPBOARD_HISTORY_DEV_TEMP_DIR'))
+  fs.mkdirSync(dataDir, { recursive: true })
+  fs.mkdirSync(tempDir, { recursive: true })
+  const webPort = resolvePort(cli.webPort, 'CLIPBOARD_HISTORY_DEV_WEB_PORT')
+  const backendPort = resolvePort(cli.backendPort, 'CLIPBOARD_HISTORY_DEV_BACKEND_PORT', {
+    allowZero: true,
+    optional: true,
+  })
+  const viteCacheDir = path.resolve(
+    cli.viteCacheDir !== undefined && String(cli.viteCacheDir).trim() !== ''
+      ? String(cli.viteCacheDir).trim()
+      : (process.env.CLIPBOARD_HISTORY_VITE_CACHE_DIR || path.join(tempDir, 'vite-cache')),
+  )
   const token = `ch-dev-${crypto.randomBytes(32).toString('hex')}`
 
+  const backendArgs = ['-data-dir', dataDir, '-token', token, '-disable-os-monitor']
+  if (backendPort !== null) {
+    backendArgs.push('-port', String(backendPort))
+  }
+
   const stderrTail = []
-  const backend = spawn(backendBin, [], {
+  const backend = spawn(backendBin, backendArgs, {
     cwd: ROOT,
     env: {
       ...process.env,
@@ -284,7 +335,7 @@ async function main() {
           ...process.env,
           CLIPBOARD_HISTORY_BROWSER_DIRECT: '1',
           CLIPBOARD_HISTORY_DEV_ENDPOINT: endpointPayload,
-          CLIPBOARD_HISTORY_VITE_CACHE_DIR: path.join(tempDir, 'vite-cache'),
+          CLIPBOARD_HISTORY_VITE_CACHE_DIR: viteCacheDir,
         },
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -305,7 +356,7 @@ async function main() {
 
     await waitForViteReady(webPort)
     process.stdout.write(`[dev-web-harness] ready web=http://127.0.0.1:${webPort} backend=${ready.url} data=${dataDir}\n`)
-    // 托管进程常驻，直到 eucli-inst 终止整棵进程树或前端进程异常退出。
+    // 托管进程常驻，直到调用方终止进程树或子进程异常退出。
     await new Promise(() => {})
   } catch (error) {
     process.stderr.write(`[dev-web-harness] ${error instanceof Error ? error.message : String(error)}\n`)

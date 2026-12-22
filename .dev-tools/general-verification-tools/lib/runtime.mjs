@@ -178,37 +178,3 @@ export function writeReport(directory, fileName, payload) {
 export function formatDuration(startedAt) {
   return `${Date.now() - startedAt}ms`
 }
-
-/**
- * 解析 `eucli-inst ls --json`，返回租约数组。
- */
-export function listLeases() {
-  const result = spawnSync(process.platform === 'win32' ? 'eucli-inst.exe' : 'eucli-inst', ['ls', '--json'], {
-    encoding: 'utf8',
-    maxBuffer: 16 * 1024 * 1024,
-  })
-  if (result.error) throw result.error
-  if (result.status !== 0) throw new Error(`eucli-inst ls 失败（exit=${result.status}）：${(result.stderr || '').trim()}`)
-  let payload
-  try {
-    payload = JSON.parse(String(result.stdout || ''))
-  } catch (error) {
-    throw new Error(`eucli-inst ls 输出不是合法 JSON：${error.message}`)
-  }
-  if (!payload?.ok) throw new Error(`eucli-inst ls 未返回成功：${JSON.stringify(payload?.error || payload)}`)
-  return Array.isArray(payload.data) ? payload.data : []
-}
-
-const ACTIVE_LEASE_STATES = new Set(['starting', 'running', 'ready', 'active'])
-
-/**
- * 确认指定租约已不再活跃：账本里要么没有该租约，要么已进入终态。
- */
-export function assertLeaseReleased(leases, { leaseId, instance }) {
-  const matches = leases.filter((lease) => lease.leaseId === leaseId || (instance && lease.instance === instance))
-  const active = matches.filter((lease) => ACTIVE_LEASE_STATES.has(String(lease.state || '')))
-  if (active.length) {
-    throw new Error(`残留活跃租约：${active.map((lease) => `${lease.leaseId}(${lease.state})`).join(', ')}`)
-  }
-  return matches
-}
