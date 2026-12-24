@@ -37,6 +37,7 @@
 | --- | --- | --- |
 | [verify-static-lint](.dev-tools/general-verification-tools/verify-static-lint/README.md) | 统一静态检查 | `tsc` / ESLint、`src-tauri` 与 `backend-rs` 双 Rust crate `clippy` 与 `--rust-test` |
 | [verify-secret-scan](.dev-tools/general-verification-tools/verify-secret-scan/README.md) | 静态密钥扫描 | 工作区、暂存区与全量历史 `gitleaks` 扫描 |
+| [verify-doc-check](.dev-tools/general-verification-tools/verify-doc-check/README.md) | 静态文档体检 | 死链、野文档、根目录一跳直达硬门禁与锚点 `edm` 体检 |
 | [verify-isolation](.dev-tools/general-verification-tools/verify-isolation/README.md) | 完整自隔离自检器（真机） | 同机双侧车与双桌面并发隔离、目录锁、端口冲突与参数优先级 |
 | [verify-testdata](.dev-tools/general-verification-tools/verify-testdata/README.md) | 测试数据端到端验证（真机） | 生成器自检、`localinst` 隔离装载 `showcase` 与损坏/跨版本样本负向核验 |
 | [verify-ui-light](.dev-tools/general-verification-tools/verify-ui-light/README.md) | 轻量前端档隔离验证（真机） | 隔离 Vite + 真实 `backend-rs` + 无头浏览器原生 CDP 核心界面与后台链路 |
