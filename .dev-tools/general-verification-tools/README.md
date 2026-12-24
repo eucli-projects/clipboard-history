@@ -59,4 +59,4 @@ eucli-run run clipboard-history verify-fast
 - `atom-ui-property` 默认固定种子与 30 步，可用 `--seed`、`--steps` 重放或加大探索；
 - Rust `proptest` 统一关闭失败持久化（`failure_persistence: None`），不会在源码树残留 `proptest-regressions/`。
 
-<!-- edm-dep: eucli-run.json @ a4b3b6a93ea2 -->
+<!-- edm-dep: eucli-run.json @ efd772b6534d -->
