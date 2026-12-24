@@ -24,8 +24,8 @@ pnpm run apps:version:check  # 校验版本号一致性
 | 命令 | 用途 |
 | --- | --- |
 | `node scripts/run-eucli-actions.mjs --list` | 查看全部可用动作名 |
-| `node scripts/run-eucli-actions.mjs verify-static` | 静态门禁：TS/ESLint/双 Rust crate Clippy + 密钥扫描 + 版本一致性 |
-| `node scripts/run-eucli-actions.mjs verify-unit` | 全量单测与属性测试（构建脚本、前端、属性测试、双 Rust crate、密钥扫描、测试数据、自隔离、`ci-route` 与 `dev-preview` 自测） |
+| `node scripts/run-eucli-actions.mjs verify-static` | 静态门禁：TS/ESLint/双 Rust crate Clippy + 密钥扫描 + 文档一跳门禁 + 版本一致性 |
+| `node scripts/run-eucli-actions.mjs verify-unit` | 全量单测与属性测试（构建脚本、前端、属性测试、双 Rust crate、密钥扫描、文档体检、测试数据、自隔离、`ci-route` 与 `dev-preview` 自测） |
 | `node scripts/run-eucli-actions.mjs dev-preview` | 一键拉起零污染本地隔离桌面预览实例（详情见 [.dev-tools/dev-preview/README.md](../.dev-tools/dev-preview/README.md)） |
 | `node scripts/run-eucli-actions.mjs package` | 正式编译并装配 Windows 商店基础成品包（zip） |
 | `node scripts/run-eucli-actions.mjs verify-instances` | 默认路由到云端 CI 执行全量自隔离实机验收（未提交/未推送时拦截并提示，复用已有结果或按 30 秒间隔接管） |
@@ -45,9 +45,11 @@ pnpm run test:unit           # 前端 Vitest 契约单测（包含属性测试�
 pnpm run test:property       # 仅运行 TS fast-check 属性测试
 pnpm run lint                # 统一静态检查（tsc + eslint + 双 Rust crate clippy）
 node .dev-tools/general-verification-tools/verify-secret-scan/run.mjs       # 静态密钥扫描
+node .dev-tools/general-verification-tools/verify-doc-check/run.mjs         # 静态文档体检与一跳直达硬门禁
 node .dev-tools/general-verification-tools/verify-static-lint/run.mjs --rust-test  # 双 Rust crate 单测与 proptest
 
-# 自隔离工具、验证器、云端路由与本地预览启动器单测
+# 自隔离工具、文档体检、验证器、云端路由与本地预览启动器单测
+node --test ".dev-tools/general-verification-tools/verify-doc-check/**/*.test.mjs"
 node --test ".dev-tools/common/localinst/**/*.test.mjs" ".dev-tools/general-verification-tools/verify-isolation/**/*.test.mjs"
 node --test ".dev-tools/ci-route/**/*.test.mjs"
 node --test ".dev-tools/dev-preview/tests/**/*.test.mjs"
@@ -93,7 +95,7 @@ node .dev-tools/general-verification-tools/verify-desktop-silent/run.mjs
 
 仓库通过 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 在 GitHub Actions `windows-latest` 上运行完整云端验证（直接调用 `node scripts/run-eucli-actions.mjs`）：
 
-- **云端自动执行**：`verify-static`（静态检查、密钥扫描、版本校验）→ `verify-unit`（全量单测、属性测试、自隔离与 `ci-route` 自测）→ `package`（Windows 正式编译、元数据核验与成品 zip 打包）→ `verify-instances-local`（`runner.os == 'Windows'`，复用成品包零重复编译执行双实例自隔离、测试数据实机、轻量 UI、随机 UI 属性探索与完整静默实机档验收，避免触发 `ci-route` 防递归守卫），并上传 14 天构建产物。
+- **云端自动执行**：`verify-static`（静态检查、密钥扫描、文档一跳门禁、版本校验）→ `verify-unit`（全量单测、属性测试、文档体检、自隔离与 `ci-route` 自测）→ `package`（Windows 正式编译、元数据核验与成品 zip 打包）→ `verify-instances-local`（`runner.os == 'Windows'`，复用成品包零重复编译执行双实例自隔离、测试数据实机、轻量 UI、随机 UI 属性探索与完整静默实机档验收，避免触发 `ci-route` 防递归守卫），并上传 14 天构建产物。同时由独立轻量工作流 [`.github/workflows/doc-check.yml`](../.github/workflows/doc-check.yml) 调用 `eucli-doc-manager` 共享可复用工作流在十余秒内完成严格文档体检（纯 `**/*.md` 文档变更自动跳过重型 `ci.yml`）。
 
 推荐日常协作流程：
 
@@ -115,4 +117,4 @@ gh pr create --base main --head feat/your-feature
 
 <!-- edm-dep: package.json @ e4529e90af50 -->
 <!-- edm-dep: fw-app.json @ d6096cba72a1 -->
-<!-- edm-dep: eucli-run.json @ a4b3b6a93ea2 -->
+<!-- edm-dep: eucli-run.json @ efd772b6534d -->
