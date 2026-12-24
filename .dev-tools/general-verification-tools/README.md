@@ -2,7 +2,7 @@
 
 # 通用验证原子
 
-本目录收纳与具体业务无关、可跨项目复用的长期验证工具。每个子目录都是一颗独立「验证原子」，拥有自己的入口、测试与说明；验证命令只依赖 Node 标准库、仓内 `.dev-tools/common/localinst/` 自隔离工具与对应的语言工具链，不进入产品源码。
+本目录收纳与具体业务无关、可跨项目复用的长期验证工具。每个子目录都是一颗独立「验证原子」，拥有自己的入口、测试与说明；验证命令只依赖 Node 标准库、仓内 [`.dev-tools/common/localinst/`](../common/README.md) 自隔离工具与对应的语言工具链，不进入产品源码。
 
 ## 验证原子清单
 
@@ -23,7 +23,7 @@
 | 封装 | 串行动作 | 用途 |
 | --- | --- | --- |
 | `verify-static` | `atom-static-lint` → `atom-secret-scan` → `atom-version-check` | 静态检查、密钥扫描与版本一致性 |
-| `verify-unit` | `atom-test-build` → `atom-test-unit` → `atom-test-property` → `atom-test-rust` → `atom-test-secret-scan` → `atom-test-testdata` → `atom-test-localinst` → `atom-test-ci-route` | 构建脚本单测、前端单测、属性测试、Rust 测试、密钥扫描、测试数据工具、自隔离与云端路由自测 |
+| `verify-unit` | `atom-test-build` → `atom-test-unit` → `atom-test-property` → `atom-test-rust` → `atom-test-secret-scan` → `atom-test-testdata` → `atom-test-localinst` → `atom-test-ci-route` → `atom-test-dev-preview` | 构建脚本单测、前端单测、属性测试、Rust 测试、密钥扫描、测试数据工具、自隔离、云端路由与 `dev-preview` 离线自测 |
 | `verify-ui-fast` | `atom-ui-light` → `atom-ui-property` | 轻量界面链路 + 随机 UI 属性探索 |
 | `verify-instances` | `ci-route`（默认路由至云端 CI） | 默认接管/触发云端 CI 全量实机自隔离验收 |
 | `verify-instances-local` | `atom-verify-isolation` → `atom-inst-testdata` → `verify-ui-fast` → `atom-desktop-silent` | 本机兜底与 Windows 云端 CI 实际执行的实机自隔离验收 |
@@ -57,3 +57,5 @@ eucli-run run clipboard-history verify-fast
 - `atom-test-property`（`pnpm run test:property`）默认固定种子 `20261211` 与 200 次运行，可用 `PROPERTY_SEED`、`PROPERTY_NUM_RUNS` 切换深度探索；
 - `atom-ui-property` 默认固定种子与 30 步，可用 `--seed`、`--steps` 重放或加大探索；
 - Rust `proptest` 统一关闭失败持久化（`failure_persistence: None`），不会在源码树残留 `proptest-regressions/`。
+
+<!-- edm-dep: eucli-run.json @ a4b3b6a93ea2 -->

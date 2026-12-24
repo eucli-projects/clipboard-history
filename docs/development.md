@@ -25,7 +25,8 @@ pnpm run apps:version:check  # 校验版本号一致性
 | --- | --- |
 | `node scripts/run-eucli-actions.mjs --list` | 查看全部可用动作名 |
 | `node scripts/run-eucli-actions.mjs verify-static` | 静态门禁：TS/ESLint/双 Rust crate Clippy + 密钥扫描 + 版本一致性 |
-| `node scripts/run-eucli-actions.mjs verify-unit` | 全量单测与属性测试（构建脚本、前端、属性测试、双 Rust crate、密钥扫描、测试数据、自隔离与 `ci-route` 自测） |
+| `node scripts/run-eucli-actions.mjs verify-unit` | 全量单测与属性测试（构建脚本、前端、属性测试、双 Rust crate、密钥扫描、测试数据、自隔离、`ci-route` 与 `dev-preview` 自测） |
+| `node scripts/run-eucli-actions.mjs dev-preview` | 一键拉起零污染本地隔离桌面预览实例（详情见 [.dev-tools/dev-preview/README.md](../.dev-tools/dev-preview/README.md)） |
 | `node scripts/run-eucli-actions.mjs package` | 正式编译并装配 Windows 商店基础成品包（zip） |
 | `node scripts/run-eucli-actions.mjs verify-instances` | 默认路由到云端 CI 执行全量自隔离实机验收（未提交/未推送时拦截并提示，复用已有结果或按 30 秒间隔接管） |
 | `node scripts/run-eucli-actions.mjs verify-instances-local` | 本机兜底：全量自隔离实机验收（`verify-isolation` → `verify-testdata` → `verify-ui-light` → `verify-ui-property` → `verify-desktop-silent`） |
@@ -46,9 +47,10 @@ pnpm run lint                # 统一静态检查（tsc + eslint + 双 Rust crat
 node .dev-tools/general-verification-tools/verify-secret-scan/run.mjs       # 静态密钥扫描
 node .dev-tools/general-verification-tools/verify-static-lint/run.mjs --rust-test  # 双 Rust crate 单测与 proptest
 
-# 自隔离工具、验证器与云端路由单测
+# 自隔离工具、验证器、云端路由与本地预览启动器单测
 node --test ".dev-tools/common/localinst/**/*.test.mjs" ".dev-tools/general-verification-tools/verify-isolation/**/*.test.mjs"
 node --test ".dev-tools/ci-route/**/*.test.mjs"
+node --test ".dev-tools/dev-preview/tests/**/*.test.mjs"
 
 # 测试数据：生成器能力清单与单元测试
 node .dev-tools/eucli-testdata/cli.mjs list
@@ -63,7 +65,7 @@ $env:PROPERTY_SEED = '42'; $env:PROPERTY_NUM_RUNS = '1000'; pnpm run test:proper
 
 ## 仓内自隔离实机验证
 
-全部实机验证基于仓内零依赖 `.dev-tools/common/localinst/` 会话驱动，无需任何外部租约守护进程；支持同机多实例并发、哨兵用户主目录零越界核验、端口关闭核验与源码仓零污染核验：
+全部实机验证基于仓内零依赖 [`.dev-tools/common/localinst/`](../.dev-tools/common/README.md) 会话驱动，无需任何外部租约守护进程；支持同机多实例并发、哨兵用户主目录零越界核验、端口关闭核验与源码仓零污染核验：
 
 ```powershell
 # 完整自隔离自检：双侧车/双桌面并发、数据目录锁冲突、端口冲突、参数优先级（CLI > Env > launch.local.json）
@@ -113,3 +115,4 @@ gh pr create --base main --head feat/your-feature
 
 <!-- edm-dep: package.json @ e4529e90af50 -->
 <!-- edm-dep: fw-app.json @ d6096cba72a1 -->
+<!-- edm-dep: eucli-run.json @ a4b3b6a93ea2 -->
