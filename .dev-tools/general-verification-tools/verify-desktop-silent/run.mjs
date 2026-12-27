@@ -27,18 +27,18 @@ import {
   samePath,
   visibleHostWindowsForPids,
   waitForCondition,
-} from '../../common/localinst/index.mjs'
+} from '../../common/node-cdp/index.mjs'
 import {
   isPathInside,
   listProcesses,
-} from '../lib/process-probe.mjs'
+} from '../../common/node-app/process-probe.mjs'
 import {
   assertRepoRoot,
   isDirectory,
   isFile,
   runPnpm,
   writeReport,
-} from '../lib/runtime.mjs'
+} from '../../common/node-app/runtime.mjs'
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url)
 const SCRIPT_DIR = path.dirname(SCRIPT_PATH)
@@ -83,7 +83,7 @@ const TOPBAR_READY_EXPRESSION = `(() => {
   return !!topbar && clipboardButton instanceof HTMLButtonElement && !clipboardButton.disabled
 })()`
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const options = { appDir: '', buildIfMissing: false, help: false }
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index]
@@ -107,11 +107,11 @@ function parseArgs(argv) {
   return options
 }
 
-function isAppPageUrl(url) {
+export function isAppPageUrl(url) {
   return APP_PAGE_URL_PREFIXES.some((prefix) => String(url || '').startsWith(prefix))
 }
 
-function extractUserDataDir(commandLine) {
+export function extractUserDataDir(commandLine) {
   const text = String(commandLine || '')
   const quotedWhole = /(?:^|\s)"--user-data-dir=([^"]+)"(?=\s|$)/i.exec(text)
   if (quotedWhole) return quotedWhole[1].replace(/^\\\\\?\\/, '')

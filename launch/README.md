@@ -41,6 +41,6 @@
 - App 启动时只读本体旁边的这一份，再叠加环境变量与 CLI 参数，与当前工作目录无关。
 - `pnpm run dev`（vite 配置）与 `pnpm run tauri:dev` 都按 `devServerPort` 对齐前端开发服务器端口。
 - 正式发版包从不包含 `launch.local.json`。
-- 自动化验证通过仓内 `.dev-tools/common/localinst/` 直接创建临时隔离会话，无需外部租约守护进程。
+- 自动化验证通过仓内 `.dev-tools/common/node-cdp/` 直接创建临时隔离会话，无需外部租约守护进程。
 
 <!-- edm-dep: launch/launch.example.json @ 3cf1ecd62b72 -->

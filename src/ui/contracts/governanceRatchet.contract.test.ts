@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ESLint, type Linter } from 'eslint'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import manifest from './governanceRatchet.json'
 import {
   resolveHistoryFiles,
@@ -81,7 +81,13 @@ describe('治理棘轮清单', () => {
   })
 })
 
+const ESLINT_COLD_START_TIMEOUT_MS = 30_000
+
 describe('ESLint 负向反证', () => {
+  beforeAll(async () => {
+    await lintProbe('src/ui/contracts/governanceProbe.ts', 'export const __eslintWarmup = 1\n')
+  }, ESLINT_COLD_START_TIMEOUT_MS)
+
   it('非清单文件导入并调用 useEffect 会被拦截且给出根因指引', async () => {
     const messages = await lintProbe(
       'src/ui/contracts/governanceProbe.ts',

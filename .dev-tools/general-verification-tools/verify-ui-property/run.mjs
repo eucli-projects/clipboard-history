@@ -15,7 +15,7 @@ import {
   reserveLoopbackPort,
   samePath,
   waitForCondition,
-} from '../../common/localinst/index.mjs'
+} from '../../common/node-cdp/index.mjs'
 import {
   enableDiagnostics,
   evaluate,
@@ -24,9 +24,9 @@ import {
   pressEscape,
   setInputValue,
   waitForExpression,
-} from '../lib/cdp.mjs'
-import { BackendBinaryError, ensureBackendBinary } from '../lib/backend-binary.mjs'
-import { assertRepoRoot, writeReport } from '../lib/runtime.mjs'
+} from '../../common/node-app/cdp.mjs'
+import { BackendBinaryError, ensureBackendBinary } from '../../common/node-app/backend-binary.mjs'
+import { assertRepoRoot, writeReport } from '../../common/node-app/runtime.mjs'
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url)
 const SCRIPT_DIR = path.dirname(SCRIPT_PATH)
@@ -36,6 +36,7 @@ const DEFAULT_SEED = 20261211
 const DEFAULT_STEPS = 30
 const MAX_STEPS = 400
 const REGRESSION_DIR = path.join('backend-rs', 'proptest-regressions')
+const DEV_ENDPOINT_PROBE_TIMEOUT_MS = 3_000
 
 const USAGE = `用法：node run.mjs [选项]
 
@@ -68,7 +69,7 @@ function parseIntegerOption(name, raw, { min, max }) {
   return value
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const envSeed = String(process.env.PROPERTY_SEED || '').trim()
   const options = {
     seed: envSeed ? parseIntegerOption('PROPERTY_SEED', envSeed, { min: 0, max: 0xffffffff }) : DEFAULT_SEED,
@@ -99,7 +100,7 @@ function parseArgs(argv) {
   return options
 }
 
-async function waitForDevEndpoint(webPort, harnessProc) {
+async function waitForDevEndpoint(webPort, harnessProc, { probeTimeoutMs = DEV_ENDPOINT_PROBE_TIMEOUT_MS } = {}) {
   return await waitForCondition(
     'dev-web-harness 开发端点就绪',
     async () => {
@@ -111,7 +112,7 @@ async function waitForDevEndpoint(webPort, harnessProc) {
       try {
         const response = await fetch(`http://127.0.0.1:${webPort}/__clipboard_history_dev_endpoint`, {
           cache: 'no-store',
-          signal: AbortSignal.timeout(3_000),
+          signal: AbortSignal.timeout(probeTimeoutMs),
         })
         if (!response.ok) return null
         const payload = await response.json()
@@ -135,7 +136,7 @@ async function waitForDevEndpoint(webPort, harnessProc) {
 /* 确定性随机数（mulberry32）                                           */
 /* ------------------------------------------------------------------ */
 
-function createRandom(seed) {
+export function createRandom(seed) {
   let state = seed >>> 0
   const next = () => {
     state = (state + 0x6d2b79f5) | 0

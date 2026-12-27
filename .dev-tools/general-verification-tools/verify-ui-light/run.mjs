@@ -15,7 +15,7 @@ import {
   reserveLoopbackPort,
   samePath,
   waitForCondition,
-} from '../../common/localinst/index.mjs'
+} from '../../common/node-cdp/index.mjs'
 import {
   clickButtonByText,
   clickSelector,
@@ -25,9 +25,9 @@ import {
   navigate,
   setInputValue,
   waitForExpression,
-} from '../lib/cdp.mjs'
-import { BackendBinaryError, ensureBackendBinary } from '../lib/backend-binary.mjs'
-import { assertRepoRoot, writeReport } from '../lib/runtime.mjs'
+} from '../../common/node-app/cdp.mjs'
+import { BackendBinaryError, ensureBackendBinary } from '../../common/node-app/backend-binary.mjs'
+import { assertRepoRoot, writeReport } from '../../common/node-app/runtime.mjs'
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url)
 const SCRIPT_DIR = path.dirname(SCRIPT_PATH)
@@ -40,6 +40,7 @@ const SEARCH_QUERY = '双模沙箱'
 const WS_FOLDER_NAME = 'WS验证收藏夹'
 const WS_ITEM_TITLE = 'WS验证条目'
 const WS_ITEM_CONTENT = 'WebSocket 直连验证内容'
+const DEV_ENDPOINT_PROBE_TIMEOUT_MS = 3_000
 
 const USAGE = `用法：node run.mjs [选项]
 
@@ -64,7 +65,7 @@ const TOPBAR_READY_EXPRESSION = `(() => {
 
 const EMPTY_CLIPBOARD_EXPRESSION = "document.body.innerText.includes('剪贴板历史为空')"
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const options = { skipBuild: false, help: false }
   for (const token of argv) {
     if (token === '--skip-build') {
@@ -98,7 +99,7 @@ function printChecks(checks) {
   }
 }
 
-async function waitForDevEndpoint(webPort, harnessProc) {
+async function waitForDevEndpoint(webPort, harnessProc, { probeTimeoutMs = DEV_ENDPOINT_PROBE_TIMEOUT_MS } = {}) {
   return await waitForCondition(
     'dev-web-harness 开发端点就绪',
     async () => {
@@ -110,7 +111,7 @@ async function waitForDevEndpoint(webPort, harnessProc) {
       try {
         const response = await fetch(`http://127.0.0.1:${webPort}/__clipboard_history_dev_endpoint`, {
           cache: 'no-store',
-          signal: AbortSignal.timeout(3_000),
+          signal: AbortSignal.timeout(probeTimeoutMs),
         })
         if (!response.ok) return null
         const payload = await response.json()

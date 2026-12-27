@@ -1,57 +1,33 @@
-> 归属：[开发工具与分支适配器总览](../README.md)
+> 归属：[开发工具总索引](../README.md)
 
-# 通用验证原子
+# general-verification-tools：应用栈与原生 CDP 验证插件
 
-本目录收纳与具体业务无关、可跨项目复用的长期验证工具。每个子目录都是一颗独立「验证原子」，拥有自己的入口、测试与说明；验证命令只依赖 Node 标准库、仓内 [`.dev-tools/common/localinst/`](../common/README.md) 自隔离工具与对应的语言工具链，不进入产品源码。
+本目录存放 `clipboard-history` 专属的插件式验证原子（与 `.dev-tools/cmd/` 中的纯 Go `eucli-test-base@0.8.0` 通用底座互补）。每颗原子独立可执行、自带离线单测，并统一通过仓根 `eucli-run.json` 与 `.dev-tools/cmd/run-actions` 编排。
 
-## 验证原子清单
+## 插件原子清单
 
-| 工具 | 干嘛的 | 入口 |
+| 原子 | 入口 | 职责 |
 | --- | --- | --- |
-| [verify-static-lint](verify-static-lint/README.md) | 统一静态检查：`tsc --noEmit`、`eslint .`、`src-tauri` 与 `backend-rs` 双 Rust crate `cargo clippy -- -D warnings`；`--rust-test` 执行双 crate 单元测试 | `node verify-static-lint/run.mjs` |
-| [verify-secret-scan](verify-secret-scan/README.md) | 基于 gitleaks 的静态密钥扫描，覆盖工作区、暂存区与全历史 | `node verify-secret-scan/run.mjs` |
-| [verify-doc-check](verify-doc-check/README.md) | 基于 `edm` 的静态文档体检：死链、野文档、根 `README.md` 一跳直达硬门禁（`depth-exceeded`）与全部 Git 依赖锚点 | `node verify-doc-check/run.mjs` |
-| [verify-isolation](verify-isolation/README.md) | 完整自隔离自检器：双并发侧车与双桌面实例、数据目录锁冲突、端口冲突、参数优先级（`CLI > Env > launch.local.json`）、哨兵零越界与停机清零 | `node verify-isolation/run.mjs` |
-| [verify-ui-light](verify-ui-light/README.md) | 轻量前端档：`localinst` 隔离会话托管真实 backend-rs + Vite，原生 CDP 无头浏览器直连验证界面核心链路与后台 API，并核验端口关闭、哨兵零越界与源码零污染 | `node verify-ui-light/run.mjs` |
-| [verify-ui-property](verify-ui-property/README.md) | 随机 UI 属性探索：固定种子驱动界面操作序列，逐步校验 0 控制台错误、根节点挂载与状态不失同步，失败可一键复现 | `node verify-ui-property/run.mjs` |
-| [verify-testdata](verify-testdata/README.md) | 测试数据端到端验证：生成器自检 + `localinst` 隔离会话装载 showcase + 损坏/跨版本样本负向核验，硬核验端口关闭、哨兵零越界与源码零污染 | `node verify-testdata/run.mjs` |
-| [verify-desktop-silent](verify-desktop-silent/README.md) | 完整静默实机档：`localinst` 隔离会话托管桌面客户端隔离副本，原生 CDP 校验 WebView2、侧车、数据落点、`single-instance.json` 收口与无可见窗口 | `node verify-desktop-silent/run.mjs` |
+| [`verify-app-lint`](verify-app-lint/README.md) | `node .dev-tools/general-verification-tools/verify-app-lint/run.mjs` | 前端与双 Rust crate 静态检查插槽：`tsc --noEmit`、类型感知 ESLint、`src-tauri` 与 `backend-rs` 双 crate `cargo clippy --all-targets -- -D warnings`；`--rust-test` 复用零污染保护跑双 crate Rust 单测 |
+| [`verify-app-isolation`](verify-app-isolation/README.md) | `node .dev-tools/general-verification-tools/verify-app-isolation/run.mjs` | 真实 `backend-rs` 侧车与真实 Windows Tauri 桌面双开并发隔离、目录锁（`CLIPBOARD_HISTORY_DATA_DIR_IN_USE`）/端口冲突拒绝、跨实例令牌拒绝、参数优先级与零污染校验 |
+| [`verify-app-testdata`](verify-app-testdata/README.md) | `node .dev-tools/general-verification-tools/verify-app-testdata/run.mjs` | 应用 `eucli-testdata` 自检、隔离会话装载 `showcase` 与真实 `backend-rs` + Vite + 无头浏览器核验、冻结异常/未来版本样本负向反证与安全回收 |
+| [`verify-ui-light`](verify-ui-light/README.md) | `node .dev-tools/general-verification-tools/verify-ui-light/run.mjs` | 轻量前端档隔离验收：隔离会话 + 真实 `backend-rs` + Vite + 原生零依赖 CDP 验证核心界面与后台 API 链路 |
+| [`verify-ui-property`](verify-ui-property/README.md) | `node .dev-tools/general-verification-tools/verify-ui-property/run.mjs` | 界面级随机属性探索：固定种子驱动原生 CDP 多步交互并逐步校验硬不变量，失败留证轨迹与复现命令 |
+| [`verify-desktop-silent`](verify-desktop-silent/README.md) | `node .dev-tools/general-verification-tools/verify-desktop-silent/run.mjs` | 完整静默实机档：隐藏窗口拉起真实桌面副本与原生 WebView2 CDP，核验隔离、真机就绪与进程树清零 |
 
-## `eucli-run` 封装入口
+## 组合验收入口（`eucli-run.json`）
 
-底层原子统一由仓根 `eucli-run.json` 的 `atom-*` 动作声明，封装层只按动作名串行调用，既可以通过 `node scripts/run-eucli-actions.mjs <动作名>` 直接驱动（与 GitHub Actions Windows 云端 CI 共享同一入口），也可以通过 `eucli-run` 调用：
+通过 `go -C .dev-tools run ./cmd/run-actions --root .. <动作名>` 或 `eucli-run run clipboard-history <动作名>` 调用：
 
-| 封装 | 串行动作 | 用途 |
-| --- | --- | --- |
-| `verify-static` | `atom-static-lint` → `atom-secret-scan` → `atom-doc-check` → `atom-version-check` | 静态检查、密钥扫描、文档一跳门禁与版本一致性 |
-| `verify-unit` | `atom-test-build` → `atom-test-unit` → `atom-test-property` → `atom-test-rust` → `atom-test-secret-scan` → `atom-test-doc-check` → `atom-test-testdata` → `atom-test-localinst` → `atom-test-ci-route` → `atom-test-dev-preview` | 构建脚本单测、前端单测、属性测试、Rust 测试、密钥扫描、文档体检、测试数据工具、自隔离、云端路由与 `dev-preview` 离线自测 |
-| `verify-ui-fast` | `atom-ui-light` → `atom-ui-property` | 轻量界面链路 + 随机 UI 属性探索 |
-| `verify-instances` | `ci-route`（默认路由至云端 CI） | 默认接管/触发云端 CI 全量实机自隔离验收 |
-| `verify-instances-local` | `atom-verify-isolation` → `atom-inst-testdata` → `verify-ui-fast` → `atom-desktop-silent` | 本机兜底与 Windows 云端 CI 实际执行的实机自隔离验收 |
-| `verify-all` | `ci-route`（默认路由至云端 CI） | 默认接管/触发云端 CI 整仓全量验收 |
-| `verify-all-local` | `verify-static` → `verify-unit` → `verify-instances-local` | 本机兜底的全量收口：静态、单测与全部实机隔离验收 |
-| `verify-fast` | `verify-static` → `atom-test-property` → `atom-ui-light` | 静态检查、属性测试与轻量界面链路 |
-
-在仓库根运行封装：
-
-```text
-node scripts/run-eucli-actions.mjs --list
-node scripts/run-eucli-actions.mjs verify-static
-node scripts/run-eucli-actions.mjs verify-unit
-node scripts/run-eucli-actions.mjs package
-node scripts/run-eucli-actions.mjs verify-instances
-node scripts/run-eucli-actions.mjs verify-instances-local
-
-eucli-run run clipboard-history verify-static
-eucli-run run clipboard-history verify-unit
-eucli-run run clipboard-history verify-instances
-eucli-run run clipboard-history verify-instances-local
-eucli-run run clipboard-history verify-all
-eucli-run run clipboard-history verify-all-local
-eucli-run run clipboard-history verify-fast
-```
-
-封装统一由 `scripts/run-eucli-actions.mjs` 读取 `eucli-run.json` 并按动作名串行执行，支持 `--list`、`--manifest <path>`，失败立即透传子进程非零退出码；任意封装也可嵌套引用其他封装，循环引用与超深嵌套会被拒绝。默认路由由 [`.dev-tools/ci-route/`](../ci-route/README.md) 负责；GitHub Actions Windows 云端 CI 直接串行执行 `verify-static` → `verify-unit` → `package` → `verify-instances-local`（避免触发 `ci-route` 防递归守卫）。
+| 封装 | 说明 |
+| --- | --- |
+| `verify-static` | Go 静态门禁 + 前端/双 Rust crate 静态检查 + 密钥扫描 + 文档一跳门禁 + `verify-ssot` + `verify-lint-baseline` + `verify-timeout-baseline` + `verify-test-system` + 版本一致性 |
+| `verify-unit` | Go `.dev-tools` 全量自测 + 双 Rust crate 单测/proptest + 构建脚本单测 + 前端 Vitest 单测与属性测试 + 应用验证插件自测 |
+| `verify-fast` | `verify-static` → `verify-unit` |
+| `verify-ui-fast` | `atom-ui-light` → `atom-ui-property` |
+| `verify-placeholders` | 运行本仓保留的 4 项定制占位提示入口 |
+| `verify-instances` | 经 `cmd/ci-route` 默认路由到云端 CI（本机兜底 `verify-instances-local`） |
+| `verify-all` | 经 `cmd/ci-route` 默认路由到云端 CI（本机兜底 `verify-all-local`） |
 
 ## 属性测试种子
 
@@ -59,4 +35,10 @@ eucli-run run clipboard-history verify-fast
 - `atom-ui-property` 默认固定种子与 30 步，可用 `--seed`、`--steps` 重放或加大探索；
 - Rust `proptest` 统一关闭失败持久化（`failure_persistence: None`），不会在源码树残留 `proptest-regressions/`。
 
-<!-- edm-dep: eucli-run.json @ efd772b6534d -->
+## 自测
+
+```powershell
+go -C .dev-tools run ./cmd/run-actions --root .. atom-test-app-plugins
+```
+
+<!-- edm-dep: eucli-run.json @ b4c7748c093e -->

@@ -24,8 +24,8 @@ export function propertyOptions(overrides: AssertOptions = {}): AssertOptions {
   return { seed: propertySeed(), numRuns: propertyNumRuns(), ...overrides }
 }
 
-export function assertProperty(
-  property: Parameters<typeof fc.assert>[0],
+export function assertProperty<Ts>(
+  property: fc.IProperty<Ts>,
   overrides: AssertOptions = {},
 ): void {
   fc.assert(property, propertyOptions(overrides))

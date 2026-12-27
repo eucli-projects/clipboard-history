@@ -2,7 +2,7 @@
 
 # verify-desktop-silent：完整静默实机档验证
 
-在仓内自隔离会话（`.dev-tools/common/localinst/`）内启动桌面客户端隔离副本，用原生 CDP 校验 WebView2 页面、backend-rs 侧车、隔离数据落点、`single-instance.json` 收口与无可见窗口，再硬核验进程树退出、端口关闭、哨兵用户主目录全空与源码仓零污染。纯 Node ESM、零第三方依赖。
+在仓内自隔离会话（`.dev-tools/common/node-cdp/`）内启动桌面客户端隔离副本，用原生 CDP 校验 WebView2 页面、backend-rs 侧车、隔离数据落点、`single-instance.json` 收口与无可见窗口，再硬核验进程树退出、端口关闭、哨兵用户主目录全空与源码仓零污染。纯 Node ESM、零第三方依赖。
 
 ## 命令
 

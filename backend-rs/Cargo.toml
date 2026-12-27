@@ -31,3 +31,10 @@ codegen-units = 1
 lto = true
 opt-level = "s"
 strip = true
+
+[lints.clippy]
+cognitive_complexity = "deny"
+dbg_macro = "deny"
+disallowed_methods = "deny"
+todo = "deny"
+unimplemented = "deny"
