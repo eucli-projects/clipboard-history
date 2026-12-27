@@ -1,24 +1,36 @@
-> 归属：[开发工具与分支适配器总览](../README.md)
+> 归属：[开发工具总索引](../README.md)
 
-# common：仓内自隔离与原生 CDP 共享底座
+# `common/`：零依赖共享支撑底座
 
-本目录存放 `clipboard-history` 开发与验证工具共用的零第三方依赖 Node ESM 共享模块（产品源码不依赖本目录）。
+本目录包含与产品源码物理隔离的零第三方依赖公共支撑模块，供 Go 治理底座与 Node 应用级验证插件共同复用。
 
-## `localinst/` 模块组成
+## 一、纯标准库 Go 公共底座（供 `.dev-tools/cmd/*` 共用）
 
-- `paths.mjs`：跨平台规范路径解析（含 Windows 8.3 短路径展开）、比较与包含关系判定；
-- `ports.mjs`：本地回环空闲端口预占、端口占用模拟与停机后端口关闭核验；
-- `sentinel.mjs`：构造临时哨兵主目录环境变量（支持 `preserveUserProfile` 兼容 WebView2 CDP），停机后硬核验零越界写入；
-- `git-guard.mjs`：记录仓库 `git status` 快照与禁止落盘目录检查（如 `data`、`webview2`、`webview2-dev-console`），确保源码树零污染；
-- `process.mjs`：跨平台子进程托管、Win32 进程树彻底回收与退出超时等待；
-- `session.mjs`：将隔离目录、哨兵环境、端口池与工作区守卫封装为统一隔离会话生命周期；
-- `cdp.mjs`：基于 Node 22+ 原生 `fetch` / `WebSocket` 的零依赖 CDP 驱动，支持无头 Chromium/Edge 轻量界面验收与 Tauri WebView2 桌面实机挂载；
-- `index.mjs`：统一导出入口。
+| 子包 | 职责 |
+| --- | --- |
+| `toolutil` | `CLI > ENV > PATH` 外部工具定位、跨平台规范路径与 Windows 8.3/重解析点校验、原子落盘、流式 SHA-256、结构化诊断与排序、跨原子共享源码扫描与注释剥离辅助、超时错误类型、占位验证入口执行器（支持编号核查清单 `Checklist`）与通用基线模板提示原语（`BaselineNoticeSpec` / `PrintBaselineNotice`） |
+| `localinst` | 隔离会话、按环境变量拆分哨兵目录、同时多端口预占与冲突占坑、跨平台整棵进程树终止（Windows JobObject + `taskkill /T /F` / Unix 进程组清扫）、受控截断与行级限流、活动看门狗超时、预热多轮基准/基线回归比对与工作区零污染守卫 |
+| `testdatagen` | 可插拔三层造数引擎（必备基底 + 主题原子 + 预设）、确定性 PCG 随机数与固定时钟、标记清单生命周期与受保护路径守卫 |
+| `ciroute` | 可注入测试的云端 CI 路由器（防递归守卫、脏工作区/游离 HEAD/远端 SHA 核验、历史复用、低频轮询与失败日志尾部摘录） |
+| `actionrunner` | `eucli-run.json` 解析、环境变量调用栈防环与深度上限守卫、跨平台 `RunShell` 外壳执行与进程树取消联动 |
+| `preview` | 可复用本地隔离预览原语（单行就绪 JSON 协议、原子 `ready-file` 写入、`stdin` EOF/`stop` 与系统信号监听、环境黑名单过滤） |
+
+## 二、原生 CDP 与桌面会话支撑（`node-cdp/`，纯 Node ESM）
+
+供 `dev-preview/` 与 `general-verification-tools/` 中的原生 CDP 界面/桌面实机验收插件复用：
+- `paths.mjs`、`ports.mjs`、`sentinel.mjs`、`git-guard.mjs`、`process.mjs`、`session.mjs`、`cdp.mjs`、`index.mjs`。
+
+## 三、应用验证通用运行时支撑（`node-app/`，纯 Node ESM）
+
+供 `general-verification-tools/` 应用插件共用的零依赖辅助模块：
+- `backend-binary.mjs`：定位或按需构建未陈旧的 `backend-rs` sidecar 二进制；
+- `cdp.mjs`：无头 Chromium/Edge 原生 CDP 启动、页面导航与控件操作封装；
+- `process-probe.mjs`：Win32 进程树与可见顶层窗口探针、端口关闭等待；
+- `runtime.mjs`：仓库根校验、Git 状态快照、流式子进程与结构化证据报告落盘。
 
 ## 自测
 
 ```powershell
-node scripts/run-eucli-actions.mjs atom-test-localinst
+go -C .dev-tools test -count=1 ./common/...
+node --test ".dev-tools/common/node-cdp/**/*.test.mjs"
 ```
-
-<!-- edm-dep: .dev-tools/common/localinst/index.mjs @ 3fc0d2e46c1d -->

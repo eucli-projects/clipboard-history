@@ -29,7 +29,7 @@
     "test:build": "node --test \"scripts/tests/**/*.test.mjs\"",
     "test:unit": "vitest run",
     "test:property": "vitest run --config vitest.property.config.ts",
-    "lint": "node .dev-tools/general-verification-tools/verify-static-lint/run.mjs"
+    "lint": "node .dev-tools/general-verification-tools/verify-app-lint/run.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

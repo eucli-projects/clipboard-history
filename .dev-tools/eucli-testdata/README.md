@@ -99,4 +99,4 @@ node .dev-tools/eucli-testdata/cli.mjs generate --out "$env:TEMP\ch-faults" --pr
 node --test ".dev-tools/eucli-testdata/tests/**/*.test.mjs"
 ```
 
-覆盖能力清单、基底/主题/预设结构、同种子确定性、追加防重、安全重置与非法目标拒绝。真实租约消费验证见 [verify-testdata](../general-verification-tools/verify-testdata/README.md)。
+覆盖能力清单、基底/主题/预设结构、同种子确定性、追加防重、安全重置与非法目标拒绝。真实隔离会话消费验证见 [verify-app-testdata](../general-verification-tools/verify-app-testdata/README.md)。

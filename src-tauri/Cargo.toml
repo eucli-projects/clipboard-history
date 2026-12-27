@@ -18,3 +18,10 @@ base64 = "0.22"
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+
+[lints.clippy]
+cognitive_complexity = "deny"
+dbg_macro = "deny"
+disallowed_methods = "deny"
+todo = "deny"
+unimplemented = "deny"

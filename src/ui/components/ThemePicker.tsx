@@ -1,4 +1,3 @@
-import * as React from 'react'
 import { Box, ButtonBase, Stack, Typography } from '@mui/material'
 import type { ClipboardHistoryThemeId } from '../../shared/types'
 import { CLIPBOARD_HISTORY_THEME_PRESETS } from '../theme'
