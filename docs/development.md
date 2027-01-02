@@ -2,7 +2,7 @@
 
 # 开发、构建与测试
 
-本应用采用 Tauri v2（Rust）+ React/Vite（pnpm）+ Rust sidecar（`backend-rs/`）架构，开发治理与测试底座对齐 `eucli-repo-base@0.1.0` 与 `eucli-test-base@0.8.0`（`.dev-tools/` 纯标准库 Go 底座 + 应用栈与原生 CDP 插件原子）。完整脚本清单以 `package.json` 为准，应用声明以 `fw-app.json` 为准。
+本应用采用 Tauri v2（Rust）+ React/Vite（pnpm）+ Rust sidecar（`backend-rs/`）架构，开发治理与测试底座对齐 `eucli-repo-base` 与 `eucli-test-base`（模板版本以 `eucli-templates.json` 为准，`.dev-tools/` 纯标准库 Go 底座 + 应用栈与原生 CDP 插件原子）。完整脚本清单以 `package.json` 为准，应用声明以 `fw-app.json` 为准。
 
 如需自定义输出目录或多实例并行调试，先看 [dev/README.md](../dev/README.md) 与 [launch/README.md](../launch/README.md)。
 
@@ -24,7 +24,7 @@ pnpm run apps:version:check  # 校验版本号一致性
 | 命令 | 用途 |
 | --- | --- |
 | `go -C .dev-tools run ./cmd/run-actions --root .. --list` | 查看全部可用动作名 |
-| `go -C .dev-tools run ./cmd/run-actions --root .. verify-static` | 静态门禁：Go 静态检查 + TS/ESLint/双 Rust crate Clippy + 密钥扫描 + 文档一跳门禁 + `verify-ssot` + `verify-lint-baseline` + `verify-timeout-baseline` + `verify-test-system` + 版本一致性 |
+| `go -C .dev-tools run ./cmd/run-actions --root .. verify-static` | 静态门禁：先并行跑只读门禁 `verify-static-readonly`（Go 静态检查 + 密钥扫描 + 文档一跳门禁 + `verify-ssot` + `verify-lint-baseline` + `verify-timeout-baseline` + `verify-testdata --static` + `verify-test-system` + 版本一致性），再串行跑 `atom-app-lint`（TS/ESLint/双 Rust crate Clippy） |
 | `go -C .dev-tools run ./cmd/run-actions --root .. verify-unit` | 全量单测与属性测试（Go `.dev-tools`、双 Rust crate、构建脚本、前端单测、属性测试与应用插件自测） |
 | `go -C .dev-tools run ./cmd/run-actions --root .. verify-fast` | 本地快速闭环：`verify-static` → `verify-unit` |
 | `go -C .dev-tools run ./cmd/run-actions --root .. dev-preview` | 一键拉起零污染本地隔离桌面预览实例（详情见 [.dev-tools/dev-preview/README.md](../.dev-tools/dev-preview/README.md)） |
@@ -33,6 +33,7 @@ pnpm run apps:version:check  # 校验版本号一致性
 | `go -C .dev-tools run ./cmd/run-actions --root .. verify-instances-local` | 本机兜底：Go 底座隔离/造数/可复现构建/性能基准 + 4 项占位入口 + 应用实机验收（`verify-app-isolation` → `verify-app-testdata` → `verify-ui-light` → `verify-ui-property` → `verify-desktop-silent`） |
 | `go -C .dev-tools run ./cmd/run-actions --root .. ci-status` | 查看云端 CI 最近 5 次运行状态（`gh run list --limit 5`） |
 | `go -C .dev-tools run ./cmd/run-actions --root .. ci-watch` | 以 30 秒轮询间隔跟随云端 CI 运行并在失败时返回非零退出码（`gh run watch --interval 30 --exit-status`） |
+| `go -C .dev-tools run ./cmd/run-actions --root .. ci-logs-sync` | 增量同步最近 100 次云端测试与发版运行日志及耗时索引（自适应落点，详见 [`.dev-tools/cmd/ci-logs/README.md`](../.dev-tools/cmd/ci-logs/README.md)） |
 | `eucli-run run clipboard-history verify-all` | 默认路由到云端 CI 执行整仓全量验收（复用已有结果或按 30 秒间隔接管） |
 | `eucli-run run clipboard-history verify-all-local` | 本机兜底：整仓全量验收（`verify-static` → `verify-unit` → `verify-instances-local`） |
 | `eucli-run run clipboard-history testdata-list` | 查看应用测试数据生成器预设与主题清单 |
@@ -108,4 +109,4 @@ go -C .dev-tools run ./cmd/run-actions --root .. ci-watch
 
 <!-- edm-dep: package.json @ b4c7748c093e -->
 <!-- edm-dep: fw-app.json @ d6096cba72a1 -->
-<!-- edm-dep: eucli-run.json @ d42c7f2d1007 -->
+<!-- edm-dep: eucli-run.json @ 7ebe9ee3ca36 -->
