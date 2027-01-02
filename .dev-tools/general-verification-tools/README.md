@@ -2,7 +2,7 @@
 
 # general-verification-tools：应用栈与原生 CDP 验证插件
 
-本目录存放 `clipboard-history` 专属的插件式验证原子（与 `.dev-tools/cmd/` 中的纯 Go `eucli-test-base@0.8.0` 通用底座互补）。每颗原子独立可执行、自带离线单测，并统一通过仓根 `eucli-run.json` 与 `.dev-tools/cmd/run-actions` 编排。
+本目录存放 `clipboard-history` 专属的插件式验证原子（与 `.dev-tools/cmd/` 中的纯 Go `eucli-test-base` 通用底座互补，模板版本见 `eucli-templates.json`）。每颗原子独立可执行、自带离线单测，并统一通过仓根 `eucli-run.json` 与 `.dev-tools/cmd/run-actions` 编排。
 
 ## 插件原子清单
 
@@ -21,7 +21,7 @@
 
 | 封装 | 说明 |
 | --- | --- |
-| `verify-static` | Go 静态门禁 + 前端/双 Rust crate 静态检查 + 密钥扫描 + 文档一跳门禁 + `verify-ssot` + `verify-lint-baseline` + `verify-timeout-baseline` + `verify-test-system` + 版本一致性 |
+| `verify-static` | Go 静态门禁 + 前端/双 Rust crate 静态检查 + 密钥扫描 + 文档一跳门禁 + `verify-ssot` + `verify-lint-baseline` + `verify-timeout-baseline` + `verify-testdata --static` + `verify-test-system` + 版本一致性 |
 | `verify-unit` | Go `.dev-tools` 全量自测 + 双 Rust crate 单测/proptest + 构建脚本单测 + 前端 Vitest 单测与属性测试 + 应用验证插件自测 |
 | `verify-fast` | `verify-static` → `verify-unit` |
 | `verify-ui-fast` | `atom-ui-light` → `atom-ui-property` |
